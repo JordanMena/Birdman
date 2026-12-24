@@ -7,6 +7,10 @@ const flightAudio={flap(){}};
 eval(part('const {sin','const uniforms')+part('let diveTime=','function help')+
  part('const down','function hit')+part('const beatLength','// Tapered')+`
 function hit(){return pos.y<=.55}
+function help(){}
+function shoulder(side){
+ gamepad([{mapping:'standard',axes:[0,0],buttons:Array.from({length:16},(_,i)=>({pressed:!!side&&i===(side<0?4:5)}))}])
+}
 function run(input,duration,period=0,dt=.01){
  keys={[input]:true};
  let low=pos.y,peak=airspeed,stall=0;
@@ -21,6 +25,24 @@ function start(){reset();pos.y=1000}
 for(const dt of [.01,1/120,1/144]){
  const go=(key,time,period)=>run(key,time,period,dt);
  for(const side of [-1,1]){
+  start();playing=true;
+  shoulder(side);go('',.15);shoulder(side);
+  assert.equal(rollSide,0);
+  shoulder(0);go('',.4);shoulder(side);shoulder(0);
+  assert.equal(rollSide,0);
+  shoulder(-side);shoulder(0);assert.equal(rollSide,0);
+  shoulder(side);shoulder(0);go('',.15);shoulder(side);shoulder(0);
+  assert.equal(rollSide,side);
+  go('',.43);assert(Math.abs(pos.x-side*5.5)<.2&&pos.y>1000);
+  go('',.57);assert(Math.abs(pos.x-side*11)<1e-6&&rollSide===0&&yaw===0);
+  for(const button of [side,-side]){
+   shoulder(button);shoulder(0);go('',.1);shoulder(button);shoulder(0);
+   assert.equal(rollSide,0);
+  }
+  assert(Math.abs(rollWait-1.8)<.02);
+  go('',1.85);shoulder(-side);shoulder(0);go('',.1);shoulder(-side);shoulder(0);
+  assert.equal(rollSide,-side);
+  go('',1);assert(Math.abs(pos.x)<1e-6);
   start();
   keys={KeyW:true,[side>0?'KeyD':'KeyA']:true};
   function carve(seconds){
@@ -55,12 +77,14 @@ for(const dt of [.01,1/120,1/144]){
  assert(Math.abs(horizontal()-initialX-32*dt*cos(pitch))<1e-8);
  assert(Math.abs(airspeed*sin(path)-initialY-32*dt*sin(pitch))<1e-8);
  start();
- go('KeyE',1);assert(airspeed>42&&Math.abs(reserve-2)<1e-7);
- go('',2);assert(!boosting&&Math.abs(reserve-2.4)<1e-7);
+ go('KeyE',1);assert(airspeed>42&&Math.abs(reserve-5)<1e-7);
+ go('',2);assert(!boosting&&Math.abs(reserve-5.8)<1e-7);
  start();
- go('KeyE',3);assert(spent&&reserve===0);
- go('KeyE',1);assert(!boosting&&Math.abs(reserve-.2)<1e-7);
- go('',14,2);assert(Math.abs(reserve-3)<1e-7&&!spent);
+ go('KeyE',5);assert(boosting&&!spent&&Math.abs(reserve-1)<1e-7);
+ go('KeyE',1);assert(spent&&reserve===0);
+ go('KeyE',1);assert(!boosting&&Math.abs(reserve-.4)<1e-7);
+ go('',13,2);assert(Math.abs(reserve-5.6)<1e-7);
+ go('',1);assert(Math.abs(reserve-6)<1e-7&&!spent);
  start();
  assert.equal(go('',5).stall,0);
  assert(horizontal()>stallSpeed&&horizontal()<17&&pos.y>990);
@@ -71,20 +95,31 @@ for(const dt of [.01,1/120,1/144]){
  start();
  assert.equal(go('',30,2).stall,0);
  assert(Math.abs(pos.y-1000)<12);
+ assert(-pos.z>875&&-pos.z<915);
  start();
  const powered=go('Space',15);
- assert(pos.y>1040&&powered.peak<30);
+ assert(pos.y>1040&&pos.y<1052&&powered.peak<40);
+ assert(-pos.z>515&&-pos.z<545);
+ assert(go('',15).stall>0);
  start();
  const dive=go('KeyW',15);
  assert(dive.peak>85&&dive.peak<103);
+ // Releasing the stick preserves the glide. Pulling back redirects speed
+ // progressively faster, measured one second after the same dive.
+ for(const [input,expected] of [[0,33.97],[.5,37.16],[1,40.44]]){
+  start();go('KeyW',3);
+  for(let i=0;i<Math.round(1/dt);i++)advanceFlight(dt,0,input,0);
+  assert(Math.abs(horizontal()-expected)<.15);
+ }
  start();
- go('KeyW',1.8);assert.equal(streamline,0);
- go('KeyW',1.2);
+ go('KeyW',1.28);assert.equal(streamline,0);
+ go('KeyW',.04);assert(streamline>0);
+ go('KeyW',1.68);
  assert(airspeed>40&&path<-1&&streamline>.98);
  const y=pos.y,entry=airspeed;
  const pull=go('KeyS',3.4);
  assert(streamline<.01);
- assert(y-pull.low>30&&y-pull.low<50&&pos.y>pull.low+9&&path>.6);
+ assert(y-pull.low>34&&y-pull.low<38&&pos.y>pull.low+9&&path>.6);
  assert(airspeed<27&&pos.y+airspeed**2/19.62<y+entry**2/19.62);
  start();
  go('KeyS',2);assert(stalled);
@@ -101,6 +136,18 @@ for(const dt of [.01,1/120,1/144]){
  start();go('KeyD',5);assert(stalled);
  start();
  const [x,z]=currents[0][0];
+ // Glide into the core and slow below stall speed, then leave the lift.
+ pos.set(x,125,z+55);
+ assert.equal(go('',5.6).stall,0);
+ assert(horizontal()<stallSpeed&&climbRate()>23);
+ pos.x=x+radius;
+ go('',.5);assert(climbRate()<23&&stalled);
+ // The threshold uses net climb, including sink relative to the air.
+ for(const [lift,expected] of [[25,true],[25.1,false]]){
+  start();airspeed=15;path=Math.asin(-2/airspeed);rise=lift;
+  advanceFlight(dt,0,0,0);assert.equal(stalled,expected);
+ }
+ start();
  pos.set(x,125,z+radius);
  assert.equal(updraft(),0);
  go('',.5);assert(rise>0&&rise<2);
