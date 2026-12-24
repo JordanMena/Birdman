@@ -7,6 +7,9 @@ const {chromium}=require('playwright-core');
  await p.goto(require('url').pathToFileURL(process.cwd()+'/Driftwing.html').href);
  await p.evaluate(()=>{build(1);$('menu').hidden=true;view()});
  const shots=[[0,124,0,0,107,-420],[-135,246,-168,-314,111,-410],[-475,561,-315,-657,291,-672],[137,215,-525,105,169,-812],[-626,241,839,-690,40,454],[178,139,1070,161,89,790],[0,40,-269,0,44,-492],[790,127,431,820,66,217],[241,151,-284,323,117,-413]];
+ shots.push([43,119,9,-188,95,362],[-520,119,256,-904,101,-134],
+  [-161,232,561,-606,86,863],[412,700,644,-211,21,24],[-467,58,85,-101,47,189],
+  [86,171,48,-187,81,464],[-540,113,162,-27,84,139]);
  for(const [i,shot] of shots.entries()){
  const jpg=await p.evaluate(([x,y,z,a,h,d])=>{
  pos.set(x,y,z);view();pilot.visible=false;
@@ -21,6 +24,21 @@ const {chromium}=require('playwright-core');
   pos.set(x,y,z);if(hit()&&!issues.some(e=>e.name===name))issues.push({name,x,y,z,ground:terrain(x,z)})
  }
  for(let z=-920;z<=920;z+=4)for(const dx of [-30,0,30])clear('canyon',canyonX(z)+dx,40,z);
+ for(let x=-600;x<=120;x+=3)for(const z of [135,145,155])clear('flats',x,49,z);
+ for(const {x,z} of mesas){
+  if(!flatSite(x,terrain(x,z),z,9,3))issues.push({name:'summit',x,z})
+ }
+ for(let i=-1200;i<=1200;i+=12){
+  if(Math.abs(height(-1200,i)-height(1200,i))>.001||Math.abs(height(i,-1200)-height(i,1200))>.001)
+   issues.push({name:'seam',i});
+ }
+ let plain=0,landArea=0,water=0;
+ for(let x=-1200;x<1200;x+=12)for(let z=-1200;z<1200;z+=12){
+  const h=terrain(x,z);
+  if(!h){water++;continue}
+  landArea++;
+  if(h<45&&flatSite(x,h,z,18,4))plain++
+ }
  for(let dz=-60;dz<=60;dz+=3){
   for(const dx of [-192,-96,0,96,192])clear('capital',dx,37,-408+dz);
   for(const dx of [-96,0,96])clear('lake',-690+dx,24,454+dz);
@@ -45,9 +63,11 @@ const {chromium}=require('playwright-core');
   for(let k=0;k<(thermal?1300:1200)&&!crash;k++){if(k%200===0)queued=true;fly(.01)}
   if(crash)issues.push({thermal,x:pos.x,y:pos.y,z:pos.z})
  }
- return {issues,parts:sunParts.length,obstacles:obstacles.length}
+ return {issues,parts:sunParts.length,obstacles:obstacles.length,flatPercent:Math.round(plain*100/landArea),waterPercent:Math.round(water/400),triangles:renderer.info.render.triangles}
  });
  console.log(report);
- require('node:assert/strict').deepEqual(report.issues,[]);
+ const assert=require('node:assert/strict');
+ assert.deepEqual(report.issues,[]);
+ assert(report.flatPercent>=30&&report.waterPercent>=8);
  }finally{await b.close()}
 })();

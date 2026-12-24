@@ -82,6 +82,11 @@ for(const dt of [.01,1/120,1/144]){
  start();
  go('KeyE',5);assert(boosting&&!spent&&Math.abs(reserve-1)<1e-7);
  go('KeyE',1);assert(spent&&reserve===0);
+ unlimitedBoost.checked=true;
+ go('KeyE',12);assert(boosting&&!spent&&reserve===6);
+ go('',.5);assert(!boosting&&reserve===6);
+ unlimitedBoost.checked=false;
+ go('KeyE',6);assert(spent&&reserve===0);
  go('KeyE',1);assert(!boosting&&Math.abs(reserve-.4)<1e-7);
  go('',13,2);assert(Math.abs(reserve-5.6)<1e-7);
  go('',1);assert(Math.abs(reserve-6)<1e-7&&!spent);
