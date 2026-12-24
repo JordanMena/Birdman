@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driftwing · Free flight</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#387e9e;color:white;font:16px Segoe UI,Arial,sans-serif;overflow:hidden;user-select:none}canvas,main{position:fixed;inset:0}main{background:linear-gradient(90deg,#10334a44,transparent 48%),linear-gradient(transparent 55%,#10284199);padding:7vh 6vw;display:flex;flex-direction:column;justify-content:space-between;text-shadow:0 2px 14px #12385544}
+[hidden]{display:none!important}h1,h2,p{margin:0}h1{font:italic clamp(66px,9vw,158px)/1 Georgia;letter-spacing:-.065em;margin-left:-.05em}small{font:bold 12px Segoe UI,sans-serif;letter-spacing:.25em;text-transform:uppercase;display:flex;align-items:center;gap:14px}svg{width:50px}footer,.row{display:flex;align-items:center;gap:14px}footer{justify-content:space-between;align-items:end}h2{font:normal clamp(32px,4vw,74px)/1.25 Georgia;letter-spacing:-.04em;margin:9px 0 23px}button{color:white;border:1px solid #fffa;background:#16344423;border-radius:50%;width:40px;height:40px;cursor:pointer;font-size:22px}button:hover,button:focus-visible{background:#fff;color:#175069}#go{width:auto;padding:0 30px;height:55px;border:none;border-radius:32px;font:bold 17px Segoe UI,sans-serif;background:#fff8df;color:#173847}#go:hover{background:white;transform:translateY(-2px)}#go span{margin-left:28px}aside{font-size:15px;line-height:2;text-align:right}b{font-weight:600;margin-left:16px}#hint{position:fixed;bottom:5%;width:100%;text-align:center;text-shadow:0 1px 5px #122;transition:opacity 1s}#pause{position:fixed;top:20px;right:20px;font-size:15px;opacity:.65}@media(max-width:760px),(max-height:510px){aside{font-size:12px}footer{flex-wrap:wrap}h2{margin:4px 0 12px}aside{text-align:left}small{font-size:10px}}
+#hud{position:fixed;top:20px;left:20px;display:flex;gap:clamp(10px,3vw,26px);padding:12px 16px;background:#0b273dc9;border-radius:14px;pointer-events:none;font-variant-numeric:tabular-nums;color:#fff8df;font-size:12px}
+#hud small{font-size:10px;letter-spacing:.13em;color:#cce5f4;margin-bottom:3px}
+#hud strong{font-size:21px;font-weight:600}
+label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;background:#10284177;padding:1px 12px;border-radius:18px;margin-top:8px}
+input{accent-color:#fff8df;width:16px;height:16px;margin:0}
+@media(max-width:440px){#hud{left:8px;padding:10px;gap:9px}#hud strong{font-size:16px}#hud small{font-size:9px}}
+#enableSound{position:fixed;top:76px;right:18px;width:auto;height:auto;padding:7px 14px;border-radius:22px;background:#10284199;color:white;font-size:14px}
+</style>
+<body>
+<div id="veil" style="position:fixed;inset:0;pointer-events:none;background:#e7e3d9;opacity:0;transition:opacity .25s"></div><main id="menu">
+<header><small><svg viewBox="0 0 80 34"><path fill="white" d="M0 4Q24 3 39 19Q55 0 80 0Q52 10 39 34Q26 13 0 4"/></svg><span id="mode">Free flight</span></small><h1>Driftwing</h1></header>
+<footer><section><div class="row"><button id="prev" aria-label="Previous landscape">←</button><small id="number"></small><button id="next" aria-label="Next landscape">→</button></div>
+<h2 id="place"></h2><button id="go">Take flight</button></section>
+<aside><div id="controls"></div>
+<label><input type="checkbox" id="sound" checked>Sound effects<span id="padSound" hidden> (B)</span></label>
+<label><input type="checkbox" id="instruments" checked>Show flight instruments<span id="padToggle" hidden> (X)</span></label></aside></footer>
+</main><div id="hint"></div><button hidden id="pause" aria-label="Pause">Ⅱ</button>
+<button hidden id="enableSound">Click to enable sound</button>
+<div id="hud" hidden>
+<div><small>Horizontal</small><strong id="forward"></strong> m/s</div>
+<div><small>Vertical</small><strong id="vertical"></strong> m/s</div>
+<div><small>Elevation</small><strong id="elevation"></strong> m</div>
+</div>
+<script src="three.min.js"></script><script src="samples.js"></script><script src="audio.js"></script><script src="flight.js"></script></body></html>
+
