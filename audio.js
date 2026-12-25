@@ -7,7 +7,7 @@ const flightAudio=(()=>{
  let ctx,master,flight,wind,sparkle,ready,active=false,sequence=0;
  const buffers={};
  const ease=(param,value,seconds)=>param.setTargetAtTime(value,ctx.currentTime,seconds);
- function voice(key,volume,rate=1,bus=flight){
+ function voice(key,volume,rate=1,bus=flight,offset=0){
   const source=ctx.createBufferSource(),gain=ctx.createGain();
   source.buffer=buffers[key];
   source.playbackRate.value=rate;
@@ -15,7 +15,7 @@ const flightAudio=(()=>{
   source.loopStart=flightSamples[key].loopStart;
   gain.gain.value=volume;
   source.connect(gain).connect(bus);
-  source.start();
+  source.start(0,offset);
   return {source,gain:gain.gain}
  }
  function unlock(){
@@ -51,6 +51,13 @@ const flightAudio=(()=>{
   sparkle.source.stop(ctx.currentTime+.48);
   sparkle=null
  }
+ let burstVoice;
+ function stopBurst(){
+  if(!burstVoice)return;
+  ease(burstVoice.gain,0,.015);
+  burstVoice.source.stop(ctx.currentTime+.08);
+  burstVoice=null
+ }
  function setPlaying(on){
   if(active===on)return;
   active=on;
@@ -59,7 +66,7 @@ const flightAudio=(()=>{
   showUnlock();
   if(!ctx)return;
   ease(flight.gain,on?1:0,on?.055:.018);
-  if(!on)stopSparkle();
+  if(!on){stopSparkle();stopBurst()}
   ready.then(ok=>{
    if(ok&&id===sequence&&toggle.checked&&ctx.state==='running')
     voice(on?'resume':'pause',on?.39:.27,1,master)
@@ -72,13 +79,18 @@ const flightAudio=(()=>{
    if(ok&&id===sequence&&ctx.state==='running')voice('flap',.44,.9+Math.random()*.13)
   })
  }
- function update(speed,rise,boost,crashed){
-  if(!wind||!active||!toggle.checked)return;
+ function update(speed,rise,boost,crashed,burstTime){
+  if(!wind||!active)return;
+  if(crashed||burstTime<0||!toggle.checked)stopBurst();
+  if(!toggle.checked)return;
   const rush=Math.min(1,Math.max(0,speed/90));
   const lift=Math.min(1,rise/26);
   ease(wind.gain,crashed?0:.1+1.58*rush+.32*lift,.18);
   ease(wind.source.playbackRate,.67+.89*rush+.12*lift,.24);
-  if(boost&&!crashed){
+  if(burstTime>=0&&!crashed){
+   stopSparkle();
+   if(!burstVoice)burstVoice=voice('superBoost',.78,1,flight,burstTime<.1?0:burstTime)
+  }else if(boost&&!crashed){
    if(!sparkle){
     sparkle=voice('boost',0);
     ease(sparkle.gain,.86,.025)

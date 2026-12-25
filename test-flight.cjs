@@ -67,7 +67,7 @@ for(const dt of [.01,1/120,1/144]){
   carve(3);
   assert(path>.2&&entryHeight-pos.y<100);
   start();
-  for(let i=0;i<Math.round(2/dt);i++)advanceFlight(dt,side*.5,-.5,0);
+  for(let i=0;i<Math.round(2/dt);i++)advanceFlight(dt,side*.5,-.5);
   assert(side*yaw>.2&&side*yaw<.8&&path<-.3);
  }
  start();
@@ -113,9 +113,19 @@ for(const dt of [.01,1/120,1/144]){
  // progressively faster, measured one second after the same dive.
  for(const [input,expected] of [[0,33.97],[.5,37.16],[1,40.44]]){
   start();go('KeyW',3);
-  for(let i=0;i<Math.round(1/dt);i++)advanceFlight(dt,0,input,0);
+  for(let i=0;i<Math.round(1/dt);i++)advanceFlight(dt,0,input);
   assert(Math.abs(horizontal()-expected)<.15);
  }
+ start();
+ // Exercise raw stick travel through the dead zone and pitch mapping.
+ pad={axes:[0,-.6]};
+ go('',3);assert.equal(streamline,0);
+ start();pad.axes[1]=-.65;
+ go('',1.28);assert.equal(streamline,0);
+ go('',.04);assert(streamline>0);
+ go('',1);assert(streamline>.98);
+ pad.axes[1]=0;go('',1);assert(streamline<.01);
+ pad=null;
  start();
  go('KeyW',1.28);assert.equal(streamline,0);
  go('KeyW',.04);assert(streamline>0);
@@ -133,7 +143,22 @@ for(const dt of [.01,1/120,1/144]){
  start();
  go('KeyS',2);go('Space',4);assert(!stalled&&path>0);
  start();
- go('ShiftLeft',2);assert(airspeed<15);
+ const pressX=pressed=>gamepad([{mapping:'standard',axes:[0,0],buttons:[false,false,pressed].map(pressed=>({pressed}))}]);
+ pressX(true);pressX(false);
+ const beforeBurst=horizontal();
+ boost(dt,true);
+ assert(Math.abs(horizontal()-beforeBurst-160*dt)<1e-8&&reserve===6);
+ go('',1);assert(boosting&&superLeft>0);
+ pressX(true);
+ go('',1-dt);assert(superLeft===0&&Math.abs(superWait-25)<1e-7);
+ unlimitedBoost.checked=true;
+ for(let i=0;i<Math.round(24/dt);i++)boost(dt,false);
+ pressX(false);pressX(true);
+ assert(!boosting&&!superLeft&&Math.abs(superWait-1)<1e-7);
+ for(let i=0;i<Math.round(1/dt);i++)boost(dt,false);
+ pressX(true);assert(!superWait&&!superLeft);
+ pressX(false);pressX(true);assert.equal(superLeft,2);
+ pressX(false);unlimitedBoost.checked=false;
  start();
  go('KeyD',2);assert(yaw>.5&&pos.y<999);
  const heading=yaw;
@@ -150,7 +175,7 @@ for(const dt of [.01,1/120,1/144]){
  // The threshold uses net climb, including sink relative to the air.
  for(const [lift,expected] of [[25,true],[25.1,false]]){
   start();airspeed=15;path=Math.asin(-2/airspeed);rise=lift;
-  advanceFlight(dt,0,0,0);assert.equal(stalled,expected);
+  advanceFlight(dt,0,0);assert.equal(stalled,expected);
  }
  start();
  pos.set(x,125,z+radius);
