@@ -15,7 +15,12 @@ const worlds=[
  ['Clover Sound',0x2379bc,0xfff5d6,0x249eaf,0x84ded0,0x93bc51,0x39795b,0xffdc95,0x987963,0xfff9ed],
  ['Amber Reach',0x755f9e,0xffc780,0x796684,0xfba77c,0xe88b45,0xa14946,0xffc274,0xc66042,0xffccac],
  ['Frostpine Lake',0x425b9b,0xffd9da,0x376b96,0x8ebccc,0xeef7ff,0x87a0c6,0xe9f3ff,0x7783a0,0xfff5fa],
- ['Lamplight City',0x040a23,0x43365f,0x101833,0x263253]
+ ['Lamplight City',0x040a23,0x43365f,0x101833,0x263253],
+ ['Jade Narrows',0x5099b1,0xffedd7,0x146965,0x69cdc0,0x99c763,0x286d57,0xe5ce98,0x657e75,0xfffaf2],
+ ['Dewdrop Hollow',0x7969bd,0xffd6ba,0x347d98,0x9be9e4,0xbacd68,0x45866d,0xf4ce96,0x835e68,0xffeee5],
+ ['Astral Tides',0x141448,0xcf93bd,0x473685,0xaa92e2,0xbc85d5,0x6754ae,0xf8bcda,0x544084,0xffdefa],
+ ['Cloud Nine',0x2378db,0xa4deff,0,0],
+ ['Sunny Side Up',0x54bfff,0xfff2d2,0,0]
 ];
 let level=0,seed,land,tiles=[],playing=false,started=false,first=false,age=0;
 function random(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
@@ -37,6 +42,10 @@ function surface(geometry,body){
 const sky=surface(new T.SphereGeometry(5100,48,32),`
  float a=distance(sun,d);
  col=mix(horizon,topColor,1.-exp(-max(0.,d.y)*5.));
+ if(region==7.){
+  col=mix(horizon,topColor,1.-exp(-abs(d.y)*2.8));
+  col=mix(col,vec3(.58,.82,1.),smoothstep(.0,.9,-d.y)*.72);
+ }
  if(region==2.){
   float u=atan(d.x,-d.z);
   for(int i=0;i<2;i++){
@@ -45,6 +54,12 @@ const sky=surface(new T.SphereGeometry(5100,48,32),`
    float veil=smoothstep(-.015,.028,h)*exp(-max(0.,h)*8.)*(.7+.17*sin(19.*q)+.09*sin(81.*q));
    col+=mix(vec3(.035,.68,.51),vec3(.46,.19,.64),smoothstep(.01,.19,h))*veil;
   }
+ }
+ if(region==6.){
+  vec3 cell=d*173.;
+  float star=fract(sin(dot(floor(cell),vec3(37.1,71.2,12.7)))*43758.);
+  col+=smoothstep(.945,1.,star)*exp(-19.*dot(fract(cell)-.5,fract(cell)-.5))*smoothstep(.04,.35,d.y);
+  col+=vec3(.25,.12,.42)*exp(-18.*abs(d.y-.42-.18*d.x+.08*sin(8.*d.z+time*.04)));
  }
  if(night>.5){
  vec2 st=d.xz/(1.+max(0.,d.y))*220.;
@@ -61,6 +76,10 @@ const water=surface(new T.PlaneGeometry(9000,9000),`
  float footprint=length(fwidth(v));
  float sparkle=smoothstep(2.37-light,2.72-light,s)*(1.-smoothstep(.25,1.6,footprint));
  col+=vec3(1.,.88,.62)*(light*.47+sparkle*(.49+light)*exp(-dist*.002));
+ if(region==6.){
+  float swell=sin(.018*v.x+time*.14+2.*sin(v.y*.011))+sin(v.y*.025+time*.18);
+  col=mix(sea,shoal,.36+.19*swell+.06*f)+vec3(.42,.28,.32)*pow(.5+.25*swell,6.);
+ }
  if(region==1.){
   float ripple=sin(v.y*.32+sin(v.x*.13+time*.52)+time*.82);
   col=mix(vec3(.027,.138,.19),vec3(.14,.41,.39),.42+.15*f);
@@ -1806,9 +1825,10 @@ function solid(type,x,y,z,w,h,d,color,rz=0,ry=0){
  point(x+r*cos(ry)+b*sin(ry),y+u*sin(rz)+v*cos(rz),z+b*cos(ry)-r*sin(ry),c)
  }
 }
-const size=2400,wrap=x=>level===3?x:x-size*Math.round(x/size);
+const size=2400,wrap=x=>level===3||level===8?x:x-size*Math.round(x/size);
 let hills=[];
 function terrain(x,z){
+ if(level>=7)return 0;
  if(level===3&&(Math.abs(x)>=1200||Math.abs(z)>=1200))return 0;
  let u=(wrap(x)+1200)/12,v=(wrap(z)+1200)/12;
  let i=Math.min(199,Math.floor(u)),j=Math.min(199,Math.floor(v));
@@ -1819,6 +1839,7 @@ function terrain(x,z){
 function height(x,z){
  const w=PI*2/size;
  let n=sin(x*w*17+sin(z*w*12))*cos(z*w*14)*4+sin((x+z)*w*6)*7+cos(x*w*36-z*w*21)*1.8;
+ if(level>=4)return landscapeHeight(x,z,n);
  if(level===1)return amberHeight(x,z,n);
  let h=0;
  for(let [a,b,r,k,t] of hills){
@@ -1870,10 +1891,12 @@ function sectionLand(mesh){
  return root
 }
 function build(i){
- level=(i+4)%4;seed=55+level;started=false;first=false;
- if(land){tiles.forEach(t=>scene.remove(t));land.traverse(m=>{m.geometry?.dispose();if(m.isPoints)m.material.dispose()})}
+ level=(i+worlds.length)%worlds.length;seed=55+level;started=false;first=false;
+ if(land){tiles.forEach(t=>{
+  t.traverse(m=>{if(m.isInstancedMesh)m.dispose()});scene.remove(t)
+ });land.traverse(m=>{m.geometry?.dispose();if(m.isPoints)m.material.dispose()})}
  let [name,blue,haze,ocean,light,grass,forest,sand,rock,cloud]=worlds[level];
- $('number').textContent='0'+(level+1)+' / 04';$('place').textContent=name;
+ $('number').textContent='0'+(level+1)+' / 0'+worlds.length;$('place').textContent=name;
  for(let [key,val] of Object.entries({topColor:blue,horizon:haze,sea:ocean,shoal:light}))uniforms[key].value.set(val);
  uniforms.sun.value.set(.49,level===1?.15:.265,-1).normalize();
  scene.fog=new T.Fog(haze,level===3?760:420,level===3?2200:1640);
@@ -1882,9 +1905,13 @@ function build(i){
  uniforms.region.value=level;
  if(level===2)uniforms.topColor.value.set(0x294777);
  ambient.intensity=level===3?.88:1.84;sunlight.intensity=level===3?.69:2.06;
- if(level===3)land=city();
+ water.visible=level<7;
+ if(level===8)scene.fog.near=1350;
+ if(level===7)land=cloudNine();
+ else if(level===8)land=kitchen();
+ else if(level===3)land=city();
  else{
- if(level!==1){
+ if(level<3&&level!==1){
  hills=[[112,-158,89,74,102],[-195,-290,139,106,110],[45,-575,220,155,159],[310,-490,170,205,147],[-340,-637,170,230,160],[-145,90,105,76,94]];
  for(let j=0;j<54;j++){
  let x=random()*size-1200,z=random()*size-1200;
@@ -1898,6 +1925,7 @@ function build(i){
  hills[2]=[45,-575,208,113,146];hills[3][3]=156;
  }
  }
+ if(level>=4)landscape=prepareLandscape();
  const grid=ground=[],step=12;
  for(let x=-1200;x<=1200;x+=step){
  let row=[];grid.push(row);
@@ -1918,7 +1946,7 @@ function build(i){
   return
  }
  let steep=max(a[1],b[1],c[1])-min(a[1],b[1],c[1])>13;
- let tint=steep?C(rock):h<5?C(sand):h>155&&level!==1?C(0xfffaff):C(grass).lerp(C(forest),.24+.17*sin(a[0]*.04)+.14*cos(a[2]*.05)+random()*.13);
+ let tint=steep?C(rock):h<5?C(sand):h>155&&level<3&&level!==1?C(0xfffaff):C(grass).lerp(C(forest),.24+.17*sin(a[0]*.04)+.14*cos(a[2]*.05)+random()*.13);
  if(level===1){
   const scarp=steep&&h>34&&craterDistance(a[0],a[2])>282&&
    Math.abs(wrap(a[0]-canyonX(a[2])))>188;
@@ -1941,7 +1969,8 @@ function build(i){
  let a=grid[i][j],b=grid[i][j+1],c=row[j],d=row[j+1];face(a,b,c);face(c,b,d)
  }});
  highCount=verts.length/3;
- if(level===0)cloverPlanting();
+ if(level>=4)landscapeSites();
+ else if(level===0)cloverPlanting();
  else for(let j=0;j<(level===1?4700:1950);j++){
  let x=random()*size-1200,z=random()*size-1200,y=terrain(x,z),r=3+random()*7;
  if(y<4||y>145||Math.hypot(x-100,z+132)<28)continue;
@@ -1965,6 +1994,7 @@ function build(i){
  for(let j=0;j<64;j++){
  let x=random()*2200-1100,z=random()*2200-1100,y=280+random()*190;
  if(level===1&&(craterDistance(x+80,z)<420||Math.hypot(x+80-105,z+812)<250))y+=190;
+ if(level>=4)y+=level===6?515:205;
  if(level===2&&Math.hypot(x+250,z)<915)y+=515;
  for(let k=0;k<6;k++)solid('rock',x+32*k,y+random()*12,z+random()*42,61,12+sin(k*PI/5)*(16+random()*36),46,cloud)
  }
@@ -2014,6 +2044,7 @@ function build(i){
  if(level===1)land.add(sunSpirit());
  if(level===2)land.add(wavingMitten());
  recording=false;
+ if(level>=4)land.add(drifters());
  if(level===1)fireMountain();
  if(level===0)beeWings();
  if(level===2){
@@ -2040,7 +2071,7 @@ function build(i){
  }
  recording=false;tiles=[];
  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
- if(level===3&&(a||b))continue;let m=land.clone();m.position.set(a*size,0,b*size);tiles.push(m);scene.add(m)
+ if((level===3||level===8)&&(a||b))continue;let m=land.clone();m.position.set(a*size,0,b*size);tiles.push(m);scene.add(m)
  }
  reset();menu()
 }
@@ -2098,14 +2129,17 @@ let diveTime=0,streamline=0,rise=0,flapTrim=0;
 const rollDuration=.86,rollDistance=11,rollCooldown=3,doubleTapWindow=.32;
 let rollSide=0,rollPhase=0,rollWait=0,tapSide=0,tapTime=0;
 const boostSeconds=6,rechargeSeconds=15;
+const boostAcceleration=32,superMultiplier=5,superDuration=2,superRecharge=25;
+let superLeft=0,superWait=0;
 let reserve=boostSeconds,boosting=false,spent=false,glow=0;
 let cameraPitch=0,path=0,airspeed=22,fall=0,load=1,stick=0,stalled=false,crash=0;
 let pos=V(),yaw,pitch,bank,beat,flyTime=0,keys={},pad=null,previous=[],queued=false;
 function reset(){
  rollSide=rollPhase=rollWait=tapSide=tapTime=0;
  reserve=boostSeconds;boosting=spent=false;glow=0;
+ superLeft=superWait=0;
  diveTime=streamline=rise=flapTrim=0;
- uniforms.offset.value.set(0,0);pos.set(0,level===3?163:level===2?135:124,level===3?815:0);yaw=pitch=bank=beat=0;
+ uniforms.offset.value.set(0,0);pos.set(0,level===8?579:level===7?465:level===6?345:level===3?163:level===2?135:124,level===8?755:level===3?815:0);yaw=pitch=bank=beat=0;
  airspeed=22;load=1;cameraPitch=path=fall=stick=crash=0;stalled=queued=false;camera.fov=60;camera.updateProjectionMatrix()
 }
 try{ $('instruments').checked=localStorage.getItem('driftwing.instruments')!=='off' }catch{}
@@ -2117,7 +2151,8 @@ function help(){
  $('padBoost').hidden=!pad;
  $('padSound').hidden=!pad;
  $('padToggle').hidden=!pad;
- $('controls').innerHTML=pad?'Left stick &nbsp; Bank & pitch <b>A</b> Flap <b>B</b> Hold to boost <b>X</b> Brake<br><b>LB / RB</b> Double-tap to barrel roll · 3 s cooldown<br><b>View</b> Restart <b>Y</b> Camera <b>Menu</b> Pause <b>LB / RB</b> Landscape in menu':'Arrows or WASD &nbsp; Bank & pitch <b>Space</b> Flap <b>E</b> Hold to boost<br>Shift &nbsp; Brake <b>R</b> Restart <b>C</b> Camera <b>Esc</b> Pause';
+ $('controls').innerHTML=pad?'Left stick &nbsp; Bank & pitch <b>A</b> Flap <b>B</b> Hold to boost<br><b>LB / RB</b> Double-tap to barrel roll · 3 s cooldown<br><b>View</b> Restart <b>Y</b> Camera <b>Menu</b> Pause <b>LB / RB</b> Landscape in menu':'Arrows or WASD &nbsp; Bank & pitch <b>Space</b> Flap <b>E</b> Hold to boost<br><b>R</b> Restart <b>C</b> Camera <b>Esc</b> Pause';
+ $('controls').innerHTML+='<br><b>'+(pad?'X':'Shift')+'</b> Super boost · '+superMultiplier+'× thrust for '+superDuration+' s · '+superRecharge+' s recharge';
  $('hint').textContent=pad?'Push forward to dive · Pull back to climb · Tap A to flap · Hold to recover':'↑ Dive　 ↓ Pull up　 ← → Bank　 Tap Space to flap · Hold to recover';
 }
 function menu(){
@@ -2150,6 +2185,7 @@ onkeydown=e=>{
  if(e.code==='KeyC')first=!first;
  if(e.code==='KeyR'){reset();keys={}}
  if(e.code==='Space')queued=true;
+ if(e.code==='ShiftLeft'||e.code==='ShiftRight')startSuperBoost();
 };
 onkeyup=e=>keys[e.code]=false;
 const down=(a,b)=>+(!!keys[a]||!!keys[b]);
@@ -2166,6 +2202,7 @@ function gamepad(pads=navigator.getGamepads?.()||[]){
    rollSide=side;rollPhase=0;rollWait=rollCooldown;tapSide=0
   }else{tapSide=side;tapTime=flyTime}
  }
+ if(tap(2))startSuperBoost();
  if(tap(0))queued=true; if(tap(8))reset()
  }else if(tap(1))$('sound').click();
  else if(tap(2))$('instruments').click();
@@ -2179,6 +2216,8 @@ const approach=(a,b,n)=>a+(b-a)*(1-exp(-n));
 
 function hit(){
  if(pos.y<=terrain(pos.x,pos.z)+.55)return true;
+ if(level===8&&(Math.abs(pos.x)>=1199.5||Math.abs(pos.z)>=1099.5||pos.y>=1149.5))return true;
+ if(level===6&&hitsFloatingRock(pos.x,pos.y,pos.z))return true;
  if(level===3&&Math.abs(pos.z-wheelZ)<6){
   const x=pos.x-wheelX,y=pos.y-wheelY,r=Math.hypot(x,y);
   if(Math.abs(r-wheelR)<1.6||r<6)return true;
@@ -2213,7 +2252,7 @@ function hit(){
 function hitsParts(parts,px,py,pz){
  for(let o of parts){
  let y=py-o.y;
- if((level===1||level===2)&&o.type!=='box'&&(o.ry||o.rz)){
+ if(level!==0&&level!==3&&o.type!=='box'&&(o.ry||o.rz)){
   const dx=wrap(px-o.x),dz=wrap(pz-o.z);
   const u=dx*cos(o.ry)-dz*sin(o.ry),z=dz*cos(o.ry)+dx*sin(o.ry);
   const x=u*cos(o.rz)+y*sin(o.rz),v=y*cos(o.rz)-u*sin(o.rz);
@@ -2231,7 +2270,7 @@ function hitsParts(parts,px,py,pz){
  }
  if(Math.abs(y)>o.h+.45)continue;
  let x=wrap(px-o.x),z=wrap(pz-o.z);
- if((level===1||level===2)&&o.ry)[x,z]=[x*cos(o.ry)-z*sin(o.ry),z*cos(o.ry)+x*sin(o.ry)];
+ if(level!==0&&level!==3&&o.ry)[x,z]=[x*cos(o.ry)-z*sin(o.ry),z*cos(o.ry)+x*sin(o.ry)];
  if(o.type==='box'){
  if(Math.abs(x)<o.w+.4&&Math.abs(z)<o.d+.4)return true
  }else{
@@ -2253,30 +2292,37 @@ const currents=[
  [[82,-233],[322,487],[542,1187],[782,-413],[1062,247],[-1078,1027],[-958,-693],[-638,87],[-398,747],[-158,-933]],
  [[-88,-208],[212,492],[412,-1168],[712,-448],[868,355],[1092,992],[-968,-668],[-808,32],[-568,752],[-328,-948]],
  [[87,-229],[307,451],[487,1191],[867,-529],[1107,231],[-1003,951],[-873,-689],[-653,11],[-393,751],[-173,-1029]],
- [[105,402],[-690,-188],[0,-755],[618,-165]]
+ [[105,402],[-690,-188],[0,-755],[618,-165]],
+ [[122,-207],[-430,-410],[590,-750],[930,80],[-850,110],[370,485],[-220,840],[-1140,-880]],
+ [[-121,-176],[460,-520],[-670,-190],[1010,-850],[-910,450],[50,600],[690,900],[-340,-980]],
+ [[126,-196],[-440,-490],[610,-700],[945,80],[-980,150],[380,470],[-230,920],[-1010,-880]],
+ [[130,-230],[560,-810],[-535,-255],[-970,-900],[1050,45],[490,380],[-260,770],[-780,300]],
+ [[-540,-540],[515,-505],[-840,580],[870,565],[120,835]]
 ];
 const radius=120;
 function smooth(t){
  t=clamp(t,0,1);
  return t*t*(3-2*t)
 }
+const thermalCeiling=()=>level===7?980:level===8?935:level===6?740:520;
 function updraft(){
  let strength=0;
  for(const [x,z] of currents[level]){
   const distance=Math.hypot(wrap(pos.x-x),wrap(pos.z-z));
   strength=max(strength,smooth((radius-distance)/76))
  }
- return strength*smooth((520-pos.y)/160)
+ return strength*smooth((thermalCeiling()-pos.y)/160)
 }
 
 // Airspeed and path are relative to the surrounding air. Integrate
 // vertical wind separately so it can't fake forward speed in a stall.
-function advanceFlight(dt,turn,pull,brake){
+function advanceFlight(dt,turn,pull){
  const g=9.81, v=airspeed, pressure=v*v;
  stick=approach(stick,pull,dt*4.8);
  bank=approach(bank,turn*.94,dt*3);
- diveTime=pull<-.72&&!brake&&!keys.Space&&!previous[0]&&!queued&&!beat?diveTime+dt:0;
- streamline=approach(streamline,diveTime>=1.3-1e-9&&path<-.85?1:0,dt*5);
+ // About 65% forward travel after accounting for the controller dead zone.
+ diveTime=pull<=-.59&&!keys.Space&&!previous[0]&&!queued&&!beat?diveTime+dt:0;
+ streamline=approach(streamline,diveTime>=1.3-1e-9&&path<-.57?1:0,dt*5);
 
  if(!beat&&(keys.Space||previous[0]||queued)){beat=beatLength;queued=false;flightAudio.flap()}
  const phase=(beatLength-beat+dt*.5)/downstroke;
@@ -2292,7 +2338,7 @@ function advanceFlight(dt,turn,pull,brake){
  if(stalled){
   flapTrim=0;
   // Separated flow: falling faster no longer restores wing lift.
-  const vx=forward+dt*(42*stroke-(.48+(brake?.7:0))*forward);
+  const vx=forward+dt*(42*stroke-.48*forward);
   const vy=vertical+dt*(36*stroke-g-.009*vertical*Math.abs(vertical));
   airspeed=Math.hypot(vx,vy);
   path=Math.atan2(vy,vx);
@@ -2317,12 +2363,12 @@ function advanceFlight(dt,turn,pull,brake){
  const normal=clamp(demand,-9,capacity);
 
  // Fold the wings in a dive. Loaded turns and pull-outs cost more
- // than straight flight, and the air brake gets stronger with speed.
+ // than straight flight.
  const tuck=max(0,-stick);
  // An active pull redirects descent faster and loses less speed to lift
  // drag. Both effects ease out as the flight path levels off.
  const recovery=smooth(stick)*smooth(-path/.7)*smooth((v-20)/10);
- const drag=pressure*(.0042-.0019*tuck-.001*streamline+(brake?.017:0))
+ const drag=pressure*(.0042-.0019*tuck-.001*streamline)
            +(1.6-1.5*recovery)*normal*normal/max(100,pressure)+fall*2.5+3.2*bankLoss;
  const force=normal+stroke*7*(1-tuck);
  const bend=(force*cos(bank)*(1+.72*recovery)-g*cos(path))/v;
@@ -2345,24 +2391,35 @@ function advanceFlight(dt,turn,pull,brake){
  return distance*cos(midPath)
 }
 const facing=()=>pitch-.14*fall;
+function startSuperBoost(){
+ if(playing&&!crash&&!superLeft&&!superWait)superLeft=superDuration;
+}
 function boost(dt,held){
+ // A single press commits the full burst. Recharge begins at burnout.
+ const burst=min(dt,superLeft);
+ if(burst){
+  superLeft-=burst;
+  if(superLeft<1e-8){superLeft=0;superWait=superRecharge}
+ }
+ superWait=max(0,superWait-(dt-burst));
+ if(superWait<1e-8)superWait=0;
  const unlimited=unlimitedBoost.checked;
  if(unlimited)reserve=boostSeconds;
  if(!held||unlimited)spent=false;
- boosting=!!held&&!spent&&reserve>0;
- if(!boosting){
-  reserve=min(boostSeconds,reserve+dt*boostSeconds/rechargeSeconds);
-  return
- }
+ // Super boost takes priority, so normal thrust never stacks or drains.
+ const burn=held&&!spent?min(dt-burst,reserve):0;
+ if(!burn)reserve=min(boostSeconds,reserve+dt*boostSeconds/rechargeSeconds);
+ else if(!unlimited)reserve-=burn;
+ if(reserve<1e-8){reserve=0;spent=true}
+ boosting=superLeft>0||burn>0;
+ if(!burst&&!burn)return;
  // Apply the impulse on the rider's longitudinal axis. Roll leaves that
  // axis unchanged, and the velocity can still lag well behind the nose.
- const burn=min(dt,reserve),impulse=32*burn;
+ const impulse=boostAcceleration*(superMultiplier*burst+burn);
  const vx=horizontal()+impulse*cos(facing());
  const vy=airspeed*sin(path)+impulse*sin(facing());
  path=Math.atan2(vy,vx);
  airspeed=Math.hypot(vx,vy);
- if(!unlimited)reserve-=burn;
- if(reserve<1e-8){reserve=0;spent=true}
 }
 function fly(dt){
  if(crash){
@@ -2373,10 +2430,9 @@ function fly(dt){
  flyTime+=dt;if(flyTime>6)$('hint').style.opacity=0;
  let turn=axis(0)||down('ArrowRight','KeyD')-down('ArrowLeft','KeyA');
  let pull=axis(1)||down('ArrowDown','KeyS')-down('ArrowUp','KeyW');
- let brake=down('ShiftLeft','ShiftRight')||previous[2];
  const wind=updraft(),prior=rise;
  boost(dt,keys.KeyE||previous[1]);
- const travel=advanceFlight(dt,turn,pull,brake);
+ const travel=advanceFlight(dt,turn,pull);
  // A bounded acceleration toward the local wind speed carries through exits.
  rise+=clamp((26*wind-rise)*1.55,-9,12)*dt;
  pos.y+=(prior+rise)*.5*dt;
@@ -2414,9 +2470,9 @@ wisps.setAttribute('position',new T.Float32BufferAttribute(samples,3));
 wisps.setIndex(indices);
 const breeze=new T.ShaderMaterial({
  transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
- uniforms:{time:uniforms.time,tint:{value:C()}},
+ uniforms:{time:uniforms.time,tint:{value:C()},ceiling:{value:520}},
  vertexShader:`
- uniform float time;
+ uniform float time,ceiling;
  varying float alpha;
  void main(){
   float t=position.x, id=position.z;
@@ -2424,9 +2480,9 @@ const breeze=new T.ShaderMaterial({
   float h=fract(id*.413+time*(.034+.014*seed));
   float a=id*2.4+h*3.6+t*(.42+.32*seed);
   float r=21.+seed*74.+4.*sin(a*2.);
-  float y=h*520.+t*(13.+13.*seed)+position.y*1.65*sin(t*3.14159);
+  float y=h*ceiling+t*(13.+13.*seed)+position.y*1.65*sin(t*3.14159);
   vec4 mv=modelViewMatrix*vec4(r*cos(a),y,r*sin(a),1.);
-  alpha=.63*(1.-smoothstep(340.,510.,y))*smoothstep(0.,30.,y)
+  alpha=.63*(1.-smoothstep(ceiling-180.,ceiling-10.,y))*smoothstep(0.,30.,y)
        *(1.-smoothstep(450.,1000.,length(mv.xyz)))*smoothstep(6.,48.,length(mv.xyz));
   gl_Position=projectionMatrix*mv;
  }`,
@@ -2444,7 +2500,7 @@ const plumes=currents[0].map(()=>{
 // Twin streams of starlight. A shared curve carries the ribbons and sparks
 // from the animated wingtips, or past the edge of the first-person view.
 const lightWake=new T.Group();scene.add(lightWake);
-const wakeParams={time:uniforms.time,power:{value:0},inside:{value:false},
+const wakeParams={time:uniforms.time,power:{value:0},surge:{value:0},inside:{value:false},
  tips:{value:[V(),V()]},aspect:{value:1}};
 function wakeLayer(sparks){
  const data=[],triangles=[];
@@ -2463,7 +2519,7 @@ function wakeLayer(sparks){
   uniforms:wakeParams,defines:sparks?{SPARK:1}:{},transparent:true,depthWrite:false,
   side:T.DoubleSide,forceSinglePass:true,
   vertexShader:`
-  uniform float time,power,aspect;
+  uniform float time,power,aspect,surge;
   uniform bool inside;
   uniform vec3 tips[2];
   varying vec4 ink;
@@ -2481,6 +2537,7 @@ function wakeLayer(sparks){
    if(inside)p=vec3(s*aspect*(5.6+.8*cos(phase)),1.6*sin(phase)-.75,-14.+12.*t);
    vec4 mv=modelViewMatrix*vec4(p,1.);
    vec3 hue=band<.5?vec3(1.,.76,.26):band<1.5?vec3(.32,1.,.94):vec3(1.,.56,.82);
+   hue=mix(hue,mix(vec3(.16,.35,1.),vec3(.5,1.,1.),band*.5),surge);
    edge=position.z;
    ink=vec4(hue,power*(1.-smoothstep(.46,1.,t))*smoothstep(0.,.06,t));
    #ifdef SPARK
@@ -2488,7 +2545,7 @@ function wakeLayer(sparks){
     gl_PointSize=clamp((26.+165.*pow(seed,5.))/max(2.,-mv.z),2.,38.);
     ink.a*=.6+.4*sin(seed*123.+time*11.);
    #else
-    mv.y+=edge*(.06+.115*(1.-t))*(inside?.36:1.);
+    mv.y+=edge*(.06+.115*(1.-t))*(inside?.36:1.)*(1.+surge);
    #endif
    gl_Position=projectionMatrix*mv;
   }`,
@@ -2510,7 +2567,36 @@ function wakeLayer(sparks){
  mesh.frustumCulled=false;lightWake.add(mesh)
 }
 wakeLayer(false);wakeLayer(true);
+// Screen-space pressure wave and streaks stay aligned in both camera modes.
+const shockwave=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+ uniforms:{elapsed:{value:0},aspect:wakeParams.aspect,surge:wakeParams.surge},
+ transparent:true,depthTest:false,depthWrite:false,
+ vertexShader:`varying vec2 screen;
+ void main(){screen=position.xy;gl_Position=vec4(screen,0.,1.);}`,
+ fragmentShader:`varying vec2 screen;
+ uniform float elapsed,aspect,surge;
+ void main(){
+  vec2 p=screen*vec2(aspect,1.);
+  float r=length(p);
+  float d=abs(r-.17-4.5*elapsed);
+  float wave=(.65*exp(-55.*d)+.28*exp(-10.*d))*(1.-smoothstep(.17,.5,elapsed));
+  float a=atan(p.y,p.x+.00001)*27.;
+  float seed=fract(sin(floor(a)*37.13)*837.45);
+  float ray=abs(fract(a)-.5);
+  float tail=fract(r*.63-elapsed*(2.+seed*2.)+seed*17.);
+  float streak=(1.-smoothstep(.01,.12,ray))*pow(tail,4.);
+  float rim=smoothstep(.45,1.22,length(screen));
+  vec3 ice=mix(vec3(.09,.37,1.),vec3(.52,1.,1.),seed);
+  float alpha=wave+rim*(.15+streak*.92);
+  gl_FragColor=vec4(mix(ice,vec3(1.),min(1.,wave+streak)),surge*min(.9,alpha));
+ }`
+}));
+shockwave.frustumCulled=false;shockwave.renderOrder=1000;scene.add(shockwave);
 function updateWake(dt,fp){
+ const elapsed=superDuration-superLeft;
+ shockwave.visible=playing&&!crash&&superLeft>0;
+ shockwave.material.uniforms.elapsed.value=elapsed;
+ wakeParams.surge.value=shockwave.visible?smooth(elapsed/.055)*smooth(superLeft/.24):0;
  glow=approach(glow,boosting&&playing?1:0,dt*(boosting?19:9));
  lightWake.visible=playing&&!crash&&glow>.005;
  if(!lightWake.visible)return;
@@ -2525,7 +2611,8 @@ function updateWake(dt,fp){
 }
 function view(deltaView=1/60){
  snowfall.visible=level===2;
- breeze.uniforms.tint.value.set([0xe6ffff,0xffedb8,0xc0faff,0xffd999][level]);
+ breeze.uniforms.tint.value.set([0xe6ffff,0xffedb8,0xc0faff,0xffd999,0xe1fff7,0xfff7ac,0x9bffff,0xfff2a6,0xfffbdb][level]);
+ breeze.uniforms.ceiling.value=thermalCeiling();
  plumes.forEach((mesh,i)=>{
   const center=currents[level][i];
   mesh.visible=!!center;
@@ -2541,7 +2628,8 @@ function view(deltaView=1/60){
   $('forward').style.color=warning?'#ff997c':buffet?'#ffdc85':'';
   const climb=Math.round(climbRate()*10)/10;
   $('vertical').textContent=(climb>0?'+':'')+climb.toFixed(1);
-  $('elevation').textContent=Math.round(pos.y)
+  $('elevation').textContent=Math.round(pos.y);
+  $('superStatus').textContent=superLeft?'Active':superWait?Math.ceil(superWait)+' s':'Ready';
  }
 
  const flex=.065*(load-1)+.52*fall+.055*buffet*sin(age*19);
@@ -2577,7 +2665,8 @@ function view(deltaView=1/60){
  camera.rotation.set(look,-yaw,-bank*(fp?.36:.14)-(fp?spin:.09*rollSide*sweep),'YXZ');
  // Ease the field of view open as a dive builds, then settle during the climb.
  updateWake(deltaView,fp);
- let fov=approach(camera.fov,60+max(0,airspeed-26)*.37+glow*4,deltaView*3);
+ // Keep the horizon readable even at super-boosted dive speeds.
+ let fov=approach(camera.fov,min(116,60+max(0,airspeed-26)*.37+glow*4),deltaView*3);
  if(Math.abs(camera.fov-fov)>.0001){camera.fov=fov;camera.updateProjectionMatrix()}
  $('veil').style.opacity=crash?max(0,1-crash/.48):0;
  flock.visible=level===0||level===2;
@@ -2586,10 +2675,15 @@ function view(deltaView=1/60){
  g.position.set(68*sin(a)-27,95+8*sin(a*2)+j%3*3,-155+53*cos(a)-j*5);
  g.rotation.set(.02,-PI/2+a,-.24+.18*sin(age*1.2+j),'YXZ')
  });
+ if(level===8){
+  camera.position.x=clamp(camera.position.x,-1198,1198);
+  camera.position.z=clamp(camera.position.z,-1098,1098);
+  camera.position.y=min(camera.position.y,1148)
+ }
  sky.position.copy(camera.position);water.position.set(pos.x,0,pos.z);
  // Stay inside the outer edge of the 3x3 tiles, even over a corner.
  const extra=max(0,camera.position.y-420);
- scene.fog.far=level===3?2200+min(1180,extra):min(2260,1640+extra);
+ scene.fog.far=level===8?4800:level===3?2200+min(1180,extra):min(2260,1640+extra);
  uniforms.sight.value.set(scene.fog.near,scene.fog.far);
  tiles.forEach(t=>{
  let dx=max(0,Math.abs(t.position.x-camera.position.x)-1200);
@@ -2601,10 +2695,12 @@ function view(deltaView=1/60){
   const gapX=max(0,bounds.min.x-x,x-bounds.max.x);
   const gapZ=max(0,bounds.min.z-z,z-bounds.max.z);
   c.visible=gapX*gapX+gapZ*gapZ<scene.fog.far**2;
-  c.geometry.setDrawRange(0,pos.y>850?c.geometry.userData.high:Infinity);
+  c.geometry.setDrawRange(0,pos.y>(level===6?1300:850)?c.geometry.userData.high:Infinity);
   continue
  }
- c.visible=level===3||pos.y<=850;
+ c.visible=level>=7||level===3||pos.y<=(level===6?1300:850);
+ if(c.name==='cumulus')c.position.y=7*sin(age*.24);
+ if(c.name==='drifters')c.position.y=5*sin(age*.65);
  if(c.name==='mill')c.rotation.z=-age*.51;
  if(c.name==='wheel'){
   c.rotation.z=age*.098;
@@ -2645,7 +2741,7 @@ function loop(now){
  if(playing){
   const n=Math.ceil(dt*100);
   for(let k=0;k<n;k++)fly(dt/n);
-  flightAudio.update(airspeed,rise,boosting,crash)
+  flightAudio.update(airspeed,rise,boosting,crash,superLeft?superDuration-superLeft:-1)
  }
  view(dt);renderer.render(scene,camera);
  if(playing&&delta<.25){

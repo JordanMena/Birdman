@@ -7,6 +7,8 @@
 #hud{position:fixed;top:20px;left:20px;display:flex;gap:clamp(10px,3vw,26px);padding:12px 16px;background:#0b273dc9;border-radius:14px;pointer-events:none;font-variant-numeric:tabular-nums;color:#fff8df;font-size:12px}
 #hud small{font-size:10px;letter-spacing:.13em;color:#cce5f4;margin-bottom:3px}
 #hud strong{font-size:21px;font-weight:600}
+#superMeter{position:absolute;top:calc(100% + 6px);left:0;background:#0b273dc9;border-radius:12px;padding:6px 14px;display:flex;align-items:center;gap:12px}
+#superMeter small{margin:0}
 label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;background:#10284177;padding:1px 12px;border-radius:18px;margin-top:8px}
 input{accent-color:#fff8df;width:16px;height:16px;margin:0}
 @media(max-width:440px){#hud{left:8px;padding:10px;gap:9px}#hud strong{font-size:16px}#hud small{font-size:9px}}
@@ -27,6 +29,7 @@ input{accent-color:#fff8df;width:16px;height:16px;margin:0}
 <div><small>Horizontal</small><strong id="forward"></strong> m/s</div>
 <div><small>Vertical</small><strong id="vertical"></strong> m/s</div>
 <div><small>Elevation</small><strong id="elevation"></strong> m</div>
+<div id="superMeter"><small>Super boost</small><span id="superStatus">Ready</span></div>
 </div>
-<script src="three.min.js"></script><script src="samples.js"></script><script src="audio.js"></script><script src="flight.js"></script></body></html>
+<script src="three.min.js"></script><script src="samples.js"></script><script src="audio.js"></script><script src="landscapes.js"></script><script src="sky-kitchen.js"></script><script src="flight.js"></script></body></html>
 
