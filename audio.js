@@ -51,7 +51,13 @@ const flightAudio=(()=>{
   sparkle.source.stop(ctx.currentTime+.48);
   sparkle=null
  }
- let burstVoice;
+ let burstVoice,wipeoutVoice,wasCrashed=false;
+ function stopWipeout(){
+  if(!wipeoutVoice)return;
+  ease(wipeoutVoice.gain,0,.01);
+  wipeoutVoice.source.stop(ctx.currentTime+.05);
+  wipeoutVoice=null
+ }
  function stopBurst(){
   if(!burstVoice)return;
   ease(burstVoice.gain,0,.015);
@@ -66,7 +72,7 @@ const flightAudio=(()=>{
   showUnlock();
   if(!ctx)return;
   ease(flight.gain,on?1:0,on?.055:.018);
-  if(!on){stopSparkle();stopBurst()}
+  if(!on){stopSparkle();stopBurst();stopWipeout()}
   ready.then(ok=>{
    if(ok&&id===sequence&&toggle.checked&&ctx.state==='running')
     voice(on?'resume':'pause',on?.39:.27,1,master)
@@ -80,9 +86,15 @@ const flightAudio=(()=>{
   })
  }
  function update(speed,rise,boost,crashed,burstTime){
+  // The crash countdown stays positive throughout the animation.
+  // Remember its edge even while muted or paused to avoid late impacts.
+  const impact=crashed&&!wasCrashed;
+  wasCrashed=!!crashed;
+  if(!crashed||!toggle.checked)stopWipeout();
   if(!wind||!active)return;
   if(crashed||burstTime<0||!toggle.checked)stopBurst();
   if(!toggle.checked)return;
+  if(impact&&ctx.state==='running')wipeoutVoice=voice('wipeout',.68);
   const rush=Math.min(1,Math.max(0,speed/90));
   const lift=Math.min(1,rise/26);
   ease(wind.gain,crashed?0:.1+1.58*rush+.32*lift,.18);
@@ -97,5 +109,8 @@ const flightAudio=(()=>{
    }
   }else stopSparkle()
  }
- return {setPlaying,flap,update}
+ function recharge(){
+  if(active&&toggle.checked&&wind&&ctx.state==='running')voice('recharge',.28)
+ }
+ return {setPlaying,flap,update,recharge}
 })();

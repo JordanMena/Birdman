@@ -3,7 +3,8 @@ const s=require('fs').readFileSync('flight.js','utf8');
 const part=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b));
 const camera={updateProjectionMatrix(){}},uniforms={offset:{value:{set(){}}}};
 const wrap=x=>x,$=()=>({style:{}});
-const flightAudio={flap(){}};
+let chimes=0;
+const flightAudio={flap(){},recharge(){chimes++}};
 eval(part('const {sin','const uniforms')+part('let diveTime=','function help')+
  part('const down','function hit')+part('const beatLength','// Tapered')+`
 function hit(){return pos.y<=.55}
@@ -26,21 +27,31 @@ for(const dt of [.01,1/120,1/144]){
  const go=(key,time,period)=>run(key,time,period,dt);
  for(const side of [-1,1]){
   start();playing=true;
+  shoulder(side);go('',.06);shoulder(0);go('',.9);
+  assert(Math.abs(yaw-side*Math.PI/50)<.001&&bank===0&&pos.x*side>0);
+  start();shoulder(side);go('',1.35);shoulder(0);go('',.7);
+  assert(yaw*side>.306&&yaw*side<.342&&bank===0&&!rollSide);
+  const settled=yaw;go('',.3);assert.equal(yaw,settled);
+  start();
   shoulder(side);go('',.15);shoulder(side);
   assert.equal(rollSide,0);
   shoulder(0);go('',.4);shoulder(side);shoulder(0);
   assert.equal(rollSide,0);
   shoulder(-side);shoulder(0);assert.equal(rollSide,0);
-  shoulder(side);shoulder(0);go('',.15);shoulder(side);shoulder(0);
+  start();shoulder(side);shoulder(0);go('',.15);shoulder(side);shoulder(0);
   assert.equal(rollSide,side);
-  go('',.43);assert(Math.abs(pos.x-side*5.5)<.2&&pos.y>1000);
-  go('',.57);assert(Math.abs(pos.x-side*11)<1e-6&&rollSide===0&&yaw===0);
+  // Split the last step to sample the exact midpoint at every test rate.
+  const steps=Math.floor(.43/dt);
+  go('',steps*dt);
+  if(.43>steps*dt)fly(.43-steps*dt);
+  assert(Math.abs(pos.x-side*24)<1e-6&&pos.y>1000);
+  go('',.57);assert(Math.abs(pos.x-side*48)<1e-6&&rollSide===0&&yaw===0);
   for(const button of [side,-side]){
    shoulder(button);shoulder(0);go('',.1);shoulder(button);shoulder(0);
    assert.equal(rollSide,0);
   }
-  assert(Math.abs(rollWait-1.8)<.02);
-  go('',1.85);shoulder(-side);shoulder(0);go('',.1);shoulder(-side);shoulder(0);
+  assert(Math.abs(rollWait-.3)<.02);
+  go('',.32);shoulder(-side);shoulder(0);go('',.1);shoulder(-side);shoulder(0);
   assert.equal(rollSide,-side);
   go('',1);assert(Math.abs(pos.x)<1e-6);
   start();
@@ -74,10 +85,10 @@ for(const dt of [.01,1/120,1/144]){
  pitch=.6;path=-.4;
  const initialX=horizontal(),initialY=airspeed*sin(path);
  boost(dt,true);
- assert(Math.abs(horizontal()-initialX-32*dt*cos(pitch))<1e-8);
- assert(Math.abs(airspeed*sin(path)-initialY-32*dt*sin(pitch))<1e-8);
+ assert(Math.abs(horizontal()-initialX-64*dt*cos(pitch))<1e-8);
+ assert(Math.abs(airspeed*sin(path)-initialY-64*dt*sin(pitch))<1e-8);
  start();
- go('KeyE',1);assert(airspeed>42&&Math.abs(reserve-5)<1e-7);
+ go('KeyE',1);assert(airspeed>65&&Math.abs(reserve-5)<1e-7);
  go('',2);assert(!boosting&&Math.abs(reserve-5.8)<1e-7);
  start();
  go('KeyE',5);assert(boosting&&!spent&&Math.abs(reserve-1)<1e-7);
@@ -150,14 +161,19 @@ for(const dt of [.01,1/120,1/144]){
  assert(Math.abs(horizontal()-beforeBurst-160*dt)<1e-8&&reserve===6);
  go('',1);assert(boosting&&superLeft>0);
  pressX(true);
- go('',1-dt);assert(superLeft===0&&Math.abs(superWait-25)<1e-7);
+ go('',1-dt);assert(superLeft===0&&Math.abs(superWait-20)<1e-7);
+ const beforeChime=chimes;
  unlimitedBoost.checked=true;
- for(let i=0;i<Math.round(24/dt);i++)boost(dt,false);
+ for(let i=0;i<Math.round(19/dt);i++)boost(dt,false);
  pressX(false);pressX(true);
  assert(!boosting&&!superLeft&&Math.abs(superWait-1)<1e-7);
+ assert(chimes===beforeChime&&rechargedAt===null);
  for(let i=0;i<Math.round(1/dt);i++)boost(dt,false);
+ assert(chimes===beforeChime+1&&rechargedAt!==null);
+ boost(dt,false);assert.equal(chimes,beforeChime+1);
  pressX(true);assert(!superWait&&!superLeft);
  pressX(false);pressX(true);assert.equal(superLeft,2);
+ assert.equal(rechargedAt,null);
  pressX(false);unlimitedBoost.checked=false;
  start();
  go('KeyD',2);assert(yaw>.5&&pos.y<999);

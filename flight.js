@@ -3,7 +3,24 @@ const T=THREE, $=id=>document.getElementById(id), scene=new T.Scene(),camera=new
 
 const renderer=new T.WebGLRenderer({antialias:true,alpha:false});
 document.body.prepend(renderer.domElement);
-let quality=1;
+let quality=1,frames=0,elapsed=0,cpuTime=0,fastWindows=0;
+function resetTiming(){
+ frames=elapsed=cpuTime=fastWindows=0
+}
+function adaptResolution(delta,cpu){
+ if(delta<=0||delta>=.25)return;
+ elapsed+=delta;frames++;cpuTime+=cpu;
+ if(elapsed<2)return;
+ const fps=frames/elapsed;
+ let next=quality;
+ // CPU submission time is a rough lower bound. Fewer pixels won't help
+ // when simulation and submission already occupy most of the frame.
+ if(fps<50&&cpuTime<elapsed*.8)next=Math.max(.6,quality-.08);
+ fastWindows=fps>=57?fastWindows+1:0;
+ if(fastWindows>=3){next=Math.min(1,quality+.04);fastWindows=0}
+ frames=elapsed=cpuTime=0;
+ if(next!==quality){quality=next;resize()}
+}
 function resize(){
  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
  renderer.setPixelRatio(Math.min(devicePixelRatio,Math.sqrt(2100000/(innerWidth*innerHeight)))*quality);
@@ -28,10 +45,28 @@ const uniforms={region:{value:0},night:{value:0},topColor:{value:C()},horizon:{v
 // Match the sea and harbor lights to the horizontal fog used on land.
 uniforms.sight={value:new T.Vector2()};
 uniforms.shore={value:null};
+// The sky and lake use the same periodic aurora waves. Sample all four
+// harmonics with a single filtered lookup instead of evaluating per pixel.
+uniforms.aurora={value:null};
+function auroraTexture(){
+ const width=4096,data=new Uint8Array(width*4);
+ for(let i=0;i<width;i++){
+  const q=(i+.5)*2*PI/width;
+  data[4*i]=Math.round(127.5*(1+sin(3*q)));
+  data[4*i+1]=Math.round(127.5*(1+sin(7*q)));
+  data[4*i+2]=Math.round(127.5*(1+sin(19*q)));
+  data[4*i+3]=Math.round(127.5*(1+sin(81*q)))
+ }
+ const tex=new T.DataTexture(data,width,1);
+ tex.magFilter=tex.minFilter=T.LinearFilter;
+ tex.wrapS=T.RepeatWrapping;tex.needsUpdate=true;
+ return tex
+}
 const vertex='varying vec3 p;void main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}';
 function surface(geometry,body){
  const m=new T.Mesh(geometry,new T.ShaderMaterial({uniforms,side:T.DoubleSide,vertexShader:vertex,fragmentShader:`
- varying vec3 p;uniform vec3 topColor,horizon,sea,shoal,sun;uniform float night,time,region;uniform vec2 offset,sight;uniform sampler2D shore;
+ varying vec3 p;uniform vec3 topColor,horizon,sea,shoal,sun;uniform float night,time,region;uniform vec2 offset,sight;uniform sampler2D shore,aurora;
+ vec4 waves(float q){return texture2D(aurora,vec2(q*.159154943,.5))*2.-1.;}
  void main(){vec3 d=normalize(p-cameraPosition);float dist=length(p-cameraPosition);vec3 col;
  ${body}
  gl_FragColor=vec4(col,1.);
@@ -46,12 +81,13 @@ const sky=surface(new T.SphereGeometry(5100,48,32),`
   col=mix(horizon,topColor,1.-exp(-abs(d.y)*2.8));
   col=mix(col,vec3(.58,.82,1.),smoothstep(.0,.9,-d.y)*.72);
  }
- if(region==2.){
+ if(region==2.&&d.y>.047){
   float u=atan(d.x,-d.z);
   for(int i=0;i<2;i++){
    float q=u+float(i)*1.8+time*.024;
-   float h=d.y-.19-.09*sin(3.*q)-.037*sin(7.*q)-.09*float(i);
-   float veil=smoothstep(-.015,.028,h)*exp(-max(0.,h)*8.)*(.7+.17*sin(19.*q)+.09*sin(81.*q));
+   vec4 wave=waves(q);
+   float h=d.y-.19-.09*wave.x-.037*wave.y-.09*float(i);
+   float veil=smoothstep(-.015,.028,h)*exp(-max(0.,h)*8.)*(.7+.17*wave.z+.09*wave.w);
    col+=mix(vec3(.035,.68,.51),vec3(.46,.19,.64),smoothstep(.01,.19,h))*veil;
   }
  }
@@ -67,13 +103,17 @@ const sky=surface(new T.SphereGeometry(5100,48,32),`
  col+=smoothstep(.982,1.,r)*exp(-45.*dot(fract(st)-.5,fract(st)-.5))*smoothstep(.01,.25,d.y);
  col+=vec3(.76,.83,1.)*(.22*exp(-a*15.)+1.2*(1.-smoothstep(.034,.036,a)));
  }else col+=vec3(1.,.68,.32)*(.55*exp(-a*6.)+1.4*(1.-smoothstep(.048,.05,a)));`);
+// Opaque terrain writes depth first, then water, then unobstructed sky.
+sky.renderOrder=2;
 const water=surface(new T.PlaneGeometry(9000,9000),`
  vec2 v=p.xz+offset;
+ float footprint=length(fwidth(v));
+ float rangeXZ=length(p.xz-cameraPosition.xz);
+ if(rangeXZ>=sight.y){col=horizon;}else{
  float f=sin(v.y*.064+sin(v.x*.05))+sin(v.x*.024+v.y*.02+time*.25);
  col=mix(sea,shoal,.26+.13*f);
- float s=sin(v.y*2.+time*1.7+sin(v.x*.8+time))+sin(v.x*.46+v.y*.6+time)+sin(v.y*3.6-time);
+ float s=footprint>=1.6&&night<.5?0.:sin(v.y*2.+time*1.7+sin(v.x*.8+time))+sin(v.x*.46+v.y*.6+time)+sin(v.y*3.6-time);
  float light=pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),35.);
- float footprint=length(fwidth(v));
  float sparkle=smoothstep(2.37-light,2.72-light,s)*(1.-smoothstep(.25,1.6,footprint));
  col+=vec3(1.,.88,.62)*(light*.47+sparkle*(.49+light)*exp(-dist*.002));
  if(region==6.){
@@ -87,11 +127,12 @@ const water=surface(new T.PlaneGeometry(9000,9000),`
  }
  if(region==2.){
   float nearShore=texture2D(shore,fract(p.xz/2400.+.5)+.0025).r;
-  float ripples=sin(.65*v.y+sin(.076*v.x+time)+time*.7)*(1.-smoothstep(2.,8.,footprint));
+  float ripples=footprint>=8.?0.:sin(.65*v.y+sin(.076*v.x+time)+time*.7)*(1.-smoothstep(2.,8.,footprint));
   col=mix(vec3(.024,.114,.235),vec3(.127,.55,.62),.14+.036*f+.015*ripples+.81*nearShore);
   float u=atan(d.x,-d.z)+time*.024;
-  float band=abs(-d.y-.22-.09*sin(3.*u)-.037*sin(7.*u)+.02*ripples);
-  col+=vec3(.02,.19,.17)*exp(-11.*band)*(.68+.24*sin(19.*u));
+  vec4 wave=waves(u);
+  float band=abs(-d.y-.22-.09*wave.x-.037*wave.y+.02*ripples);
+  col+=vec3(.02,.19,.17)*exp(-11.*band)*(.68+.24*wave.z);
   col+=vec3(1.,.78,.79)*(light*.43+sparkle*.53*exp(-dist*.002));
  }
  if(night>.5){
@@ -106,8 +147,9 @@ const water=surface(new T.PlaneGeometry(9000,9000),`
  float bars=.36+.36*sin(quay.x*.21)+.23*cos(quay.x*.061+2.);
  col+=vec3(1.,.37,.06)*spill*(.12+.88*max(0.,bars))*smoothstep(-1.,2.1,s)*(.48+.25*streak);
  }
- col=mix(col,horizon,smoothstep(sight.x,sight.y,length(p.xz-cameraPosition.xz))); `);
-water.rotation.x=-PI/2;
+ col=mix(col,horizon,smoothstep(sight.x,sight.y,rangeXZ));}
+`);
+water.renderOrder=1;water.rotation.x=-PI/2;
 const ambient=new T.HemisphereLight(0xfffaff,0xd1daf4,1.84);scene.add(ambient);
 const sunlight=new T.DirectionalLight(0xffedce,2.06);sunlight.position.set(-.5,1,.45);scene.add(sunlight);
 const mat=new T.MeshLambertMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide});
@@ -167,8 +209,15 @@ function island(x,z){
  return y
 }
 const cityHills=[[-262,-738,274,109],[485,-689,220,102],[751,-211,164,64],[-577,174,105,48]];
+// Ranges refer to the static land buffer. The cloud pass temporarily
+// sets that buffer aside, then restores it before sectionLand runs.
+const detailRanges=[];
+function nearDetail(start){
+ detailRanges.push({start,end:verts.length,kind:'near'})
+}
 function tree(x,y,z,r,pine,blossom=false){
  if(level===0&&inClearing(x,z))grassShade(x,y,z,r*.92,r*.75);
+ const start=verts.length;
  let trunk=level===2?0x584439:0x674537;
  solid('box',x,y+r*.21,z,r*.18,r*1.04,r*.18,trunk);
  if(pine){
@@ -184,6 +233,24 @@ function tree(x,y,z,r,pine,blossom=false){
  solid('rock',x+r*.35,y+r*1.38,z,r*.61,r*.61,r*.66,shade[1]);
  solid('rock',x-r*.28,y+r*1.5,z,r*.56,r*.55,r*.59,shade[2])
  }
+ if(level===3)return; // City scenery uses a separate, unsectioned mesh.
+ nearDetail(start);
+ const proxy=verts.length;
+ // Closed four-sided crowns keep the silhouette visible from below.
+ function crown(base,width,top,color){
+  const c=C(color);
+  for(let k=0;k<4;k++){
+   const a=k*PI/2,b=a+PI/2;
+   const u=x+width*cos(a),v=z+width*sin(a),s=x+width*cos(b),t=z+width*sin(b);
+   point(u,base,v,c);point(x,top,z,c);point(s,base,t,c);
+   point(u,base,v,c);point(s,base,t,c);point(x,y,z,c)
+  }
+ }
+ if(pine){
+  crown(y+r*.31,r*.69,y+r*2.32,0x18544b);
+  crown(y+r*.72,r*.57,y+r*2.39,level===2?0xeff9ff:0x489178)
+ }else crown(y+r,r*.96,y+r*2,blossom?0xffa9c1:0x67a946);
+ detailRanges.push({start:proxy,end:verts.length,kind:'far'})
 }
 
 function cottage(x,y,z,roof){
@@ -193,10 +260,12 @@ function cottage(x,y,z,roof){
  for(let side of [-1,1]){
  solid('box',x+side*3.5,y+9,z,9,1.25,14,roof,-side*.49);
  if(level===2)solid('box',x+side*3.5,y+9.8,z,9,.8,14,0xfdfaff,-side*.49);
+ const trim=verts.length;
  for(let end of [-1,1]){
  solid('box',x+side*3.7,y+4.5,z+end*5.6,2.2,2.5,.35,level?0xffcf67:0x26556a);
  solid('box',x+side*3.7,y+3.1,z+end*5.8,2.8,.35,.8,wood)
  }
+ nearDetail(trim);
  }
  solid('box',x,y+8,z,6,3.6,level===0?11.3:11,wood);
  solid('box',x,y+2.7,z+5.5,2.6,5.4,.4,wood);
@@ -822,6 +891,7 @@ function adobeHouse(x,y,z,floors,paint){
  for(let s of [-1,1]){
   solid('box',x+s*13,y+h+2,z,1.5,3,26,paint);
   solid('box',x,y+4,z+s*12.6,5,8,.6,indigo);
+  const trim=verts.length;
   for(let k of [-1,1]){
    for(let j=0;j<floors;j++){
     solid('box',x+k*8,y+7+13*j,z+s*12.6,3,5,.6,indigo);
@@ -829,6 +899,7 @@ function adobeHouse(x,y,z,floors,paint){
    }
    solid('box',x+k*4,y+4,z+s*17,.7,9,.7,timber)
   }
+  nearDetail(trim);
   solid('box',x,y+9,z+s*15,10,1,6,lapis)
  }
  if(floors===2){
@@ -1284,12 +1355,14 @@ function icePalace(){
 // A stadium-shaped rail bed. Use the same arc length for track, cars and collisions.
 const halfRail=530,railR=534,straight=2*halfRail,bendLength=PI*railR;
 const lap=2*(straight+bendLength);
-function railAt(s){
+function railAt(s,out={}){
  s=((s%lap)+lap)%lap;
  const sign=s<lap/2?1:-1;
  if(sign<0)s-=lap/2;
  const a=max(0,s-straight)/railR;
- return {x:sign*(min(s,straight)-halfRail+railR*sin(a)),z:-sign*railR*cos(a),angle:a+(sign<0?PI:0)}
+ out.x=sign*(min(s,straight)-halfRail+railR*sin(a));
+ out.z=-sign*railR*cos(a);out.angle=a+(sign<0?PI:0);
+ return out
 }
 const trackGap=(x,z)=>Math.abs(Math.hypot(max(0,Math.abs(x)-halfRail),z)-railR);
 function railway(){
@@ -1306,8 +1379,9 @@ function railway(){
   }
  }
 }
+const carPositions=Array.from({length:6},()=>({}));
 function trainCars(){
- for(let i=0;i<6;i++){
+ for(let i=0;i<carPositions.length;i++){
   solid('box',0,6,0,25,10,10,0xd83b30);
   solid('box',0,11,0,25,1.7,11,0x273953);
   for(let k=-2;k<=2;k++)solid('box',k*4.5,7,0,3.3,4,10.2,0xffdc71);
@@ -1435,6 +1509,7 @@ function viaduct(cx,z,y,count){
 }
 function winter(){
  if(!uniforms.shore.value)lakeShallows();
+ if(!uniforms.aurora.value)uniforms.aurora.value=auroraTexture();
  viaduct(28,-534,97,5);
  railway();pineWoods();
  skiLift();starIsland();fishingCove();lakeRegatta();lakeStation();yeti();icePalace();
@@ -1819,14 +1894,45 @@ function solid(type,x,y,z,w,h,d,color,rz=0,ry=0){
  let g=type==='rock'?new T.DodecahedronGeometry(1):type==='box'?new T.BoxGeometry():new T.CylinderGeometry(type==='cone'?0:type==='tower'?.68:1,1,1,10);
  shapes[type]=g.index?g.toNonIndexed():g;
  }
- let a=shapes[type].attributes.position.array,c=C(color);
+ const a=shapes[type].attributes.position.array,c=C(color);
+ const cz=cos(rz),sz=sin(rz),cy=cos(ry),sy=sin(ry);
  for(let i=0;i<a.length;i+=3){
- let u=a[i]*w,v=a[i+1]*h,b=a[i+2]*d,r=u*cos(rz)-v*sin(rz);
- point(x+r*cos(ry)+b*sin(ry),y+u*sin(rz)+v*cos(rz),z+b*cos(ry)-r*sin(ry),c)
+ let u=a[i]*w,v=a[i+1]*h,b=a[i+2]*d,r=u*cz-v*sz;
+ point(x+r*cy+b*sy,y+u*sz+v*cz,z+b*cy-r*sy,c)
  }
 }
 const size=2400,wrap=x=>level===3||level===8?x:x-size*Math.round(x/size);
 let hills=[];
+// Index static parts once. A part can overlap several cells or a map seam.
+// City and kitchen do not repeat at map edges.
+const cellWidth=100, cellsAcross=size/cellWidth;
+const obstacleGrid=new Map(),emptyCell=[];
+function obstacleKey(i,j){
+ if(level!==3&&level!==8){
+  i=(i%cellsAcross+cellsAcross)%cellsAcross;
+  j=(j%cellsAcross+cellsAcross)%cellsAcross
+ }
+ return i*65536+j
+}
+function indexObstacles(){
+ obstacleGrid.clear();
+ for(const o of obstacles){
+  // Enclose any rotation, including the extra taper within the vertical hit margin.
+  const scale=o.type==='cone'?1+.225/o.h:o.type==='tower'?1+.072/o.h:1;
+  const shear=(level===0||level===3)&&o.type!=='box'?Math.abs(sin(o.rz))*(o.h+.45):0;
+  const radius=Math.hypot(o.w*scale+.4+shear,o.h+.45,o.d*scale+.4);
+  for(let i=Math.floor((o.x-radius)/cellWidth);i<=Math.floor((o.x+radius)/cellWidth);i++)
+   for(let j=Math.floor((o.z-radius)/cellWidth);j<=Math.floor((o.z+radius)/cellWidth);j++){
+    const key=obstacleKey(i,j);
+    let parts=obstacleGrid.get(key);
+    if(!parts)obstacleGrid.set(key,parts=[]);
+    if(parts[parts.length-1]!==o)parts.push(o)
+   }
+ }
+}
+function nearbyParts(x,z){
+ return obstacleGrid.get(obstacleKey(Math.floor(x/cellWidth),Math.floor(z/cellWidth)))||emptyCell
+}
 function terrain(x,z){
  if(level>=7)return 0;
  if(level===3&&(Math.abs(x)>=1200||Math.abs(z)>=1200))return 0;
@@ -1870,27 +1976,46 @@ function height(x,z){
 // own bounds and index list, sharing the original vertex buffers across tiles.
 function sectionLand(mesh){
  const root=new T.Group(),attrs=mesh.geometry.attributes,p=attrs.position.array;
- const cells=Array.from({length:36},()=>({indices:[],bounds:new T.Box3(),high:0}));
+ const cells=Array.from({length:36},()=>({near:[],far:[],common:[],bounds:new T.Box3(),high:0}));
  const cell=n=>max(0,min(5,Math.floor((n+size/2)/400)));
  const corner=V();
+ let rangeIndex=0;
  for(let i=0;i<p.length;i+=9){
-  const c=cells[cell(p[i])*6+cell(p[i+2])];
+  if(detailRanges[rangeIndex]?.end<=i)rangeIndex++;
+  const range=detailRanges[rangeIndex];
+  const kind=range&&range.start<=i?range.kind:'common';
+  // Keep the original and replacement tree in the same section.
+  const anchor=kind==='common'?i:kind==='near'?range.start:detailRanges[rangeIndex-1].start;
+  const c=cells[cell(p[anchor])*6+cell(p[anchor+2])];
   for(let j=i;j<i+9;j+=3)c.bounds.expandByPoint(corner.fromArray(p,j));
-  c.indices.push(i/3,i/3+1,i/3+2);
+  c[kind].push(i/3,i/3+1,i/3+2);
   if(i<highCount*3)c.high+=3
  }
  for(const c of cells){
-  if(!c.indices.length)continue;
+  if(!c.common.length&&!c.near.length)continue;
   const g=new T.BufferGeometry();
   for(const key in attrs)g.setAttribute(key,attrs[key]);
-  g.setIndex(c.indices);g.userData.high=c.high;
+  // Two overlapping draw ranges share terrain and permanent scenery.
+  g.setIndex(c.far.concat(c.common,c.near));
+  g.userData={high:c.high,offset:c.far.length,farCount:c.far.length+c.common.length};
   g.boundingBox=c.bounds;g.boundingSphere=c.bounds.getBoundingSphere(new T.Sphere());
   const section=new T.Mesh(g,mesh.material);
   section.name='section';root.add(section)
  }
+ detailRanges.length=0;
  return root
 }
+// Tile copies share buffers. Set the range at draw time so each copy
+// can independently show its nearby or distant scenery.
+function drawSection(renderer,scene,camera,g){
+ const {offset,high,farCount}=g.userData;
+ if(pos.y>(level===6?1300:850))g.setDrawRange(offset,high);
+ else if(this.userData.distant)g.setDrawRange(0,farCount);
+ else g.setDrawRange(offset,Infinity)
+}
 function build(i){
+ resetTiming();
+ if(quality!==1){quality=1;resize()}
  level=(i+worlds.length)%worlds.length;seed=55+level;started=false;first=false;
  if(land){tiles.forEach(t=>{
   t.traverse(m=>{if(m.isInstancedMesh)m.dispose()});scene.remove(t)
@@ -2069,9 +2194,11 @@ function build(i){
  let rotor=finish();rotor.name='mill';rotor.position.set(...coords);land.add(rotor)
  }
  }
- recording=false;tiles=[];
+ recording=false;tiles=[];indexObstacles();
  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
- if((level===3||level===8)&&(a||b))continue;let m=land.clone();m.position.set(a*size,0,b*size);tiles.push(m);scene.add(m)
+ if((level===3||level===8)&&(a||b))continue;let m=land.clone();
+ for(const c of m.children)if(c.name==='section')c.onBeforeRender=drawSection;
+ m.position.set(a*size,0,b*size);tiles.push(m);scene.add(m)
  }
  reset();menu()
 }
@@ -2105,6 +2232,28 @@ solid('tube',0,.23,-.56,.37,.13,.37,0x542d27);
 solid('rock',0,.18,-.24,.48,.19,.41,0xda3221);
 for(let s of [-1,1])solid('rock',s*.19,-.06,1,.15,.17,.74,0x432939);
 pilot.add(finish());
+// Billboard at the helmet center. Depth testing keeps the face and scarf clear.
+const readyHalo=new T.Mesh(new T.PlaneGeometry(1.95,1.95),new T.ShaderMaterial({
+ uniforms:{pulse:{value:0}},transparent:true,depthWrite:false,
+ vertexShader:`varying vec2 local;
+ void main(){
+  local=uv*2.-1.;
+  vec4 center=modelViewMatrix*vec4(0.,0.,0.,1.);
+  center.xy+=position.xy;
+  gl_Position=projectionMatrix*center;
+ }`,
+ fragmentShader:`varying vec2 local;
+ uniform float pulse;
+ void main(){
+  float r=length(local);
+  float rim=exp(-65.*(r-.405)*(r-.405));
+  float haze=1.-smoothstep(.34,.81+.18*pulse,r);
+  vec3 blue=mix(vec3(.09,.37,1.),vec3(.52,1.,1.),rim*.83);
+  gl_FragColor=vec4(blue,pulse*(.45*haze+.43*rim));
+ }`
+}));
+readyHalo.position.set(0,.3,-.56);
+readyHalo.visible=false;pilot.add(readyHalo);
 const wings=[-1,1].map(s=>{
  for(let j=0;j<11;j++){
  let u=j/10;
@@ -2126,18 +2275,20 @@ for(let j=0;j<9;j++){
  let gull=finish();flock.add(gull)
 }
 let diveTime=0,streamline=0,rise=0,flapTrim=0;
-const rollDuration=.86,rollDistance=11,rollCooldown=3,doubleTapWindow=.32;
+const rollDuration=.86,rollDistance=48,rollCooldown=1.5,doubleTapWindow=.32;
+let rudderSide=0,rudderTime=0,rudderRate=0;
 let rollSide=0,rollPhase=0,rollWait=0,tapSide=0,tapTime=0;
 const boostSeconds=6,rechargeSeconds=15;
-const boostAcceleration=32,superMultiplier=5,superDuration=2,superRecharge=25;
-let superLeft=0,superWait=0;
+const boostAcceleration=64,superAcceleration=160,superDuration=2,superRecharge=20;
+let superLeft=0,superWait=0,rechargedAt=null;
 let reserve=boostSeconds,boosting=false,spent=false,glow=0;
 let cameraPitch=0,path=0,airspeed=22,fall=0,load=1,stick=0,stalled=false,crash=0;
 let pos=V(),yaw,pitch,bank,beat,flyTime=0,keys={},pad=null,previous=[],queued=false;
 function reset(){
+ clearRudder();
  rollSide=rollPhase=rollWait=tapSide=tapTime=0;
  reserve=boostSeconds;boosting=spent=false;glow=0;
- superLeft=superWait=0;
+ superLeft=superWait=0;rechargedAt=null;
  diveTime=streamline=rise=flapTrim=0;
  uniforms.offset.value.set(0,0);pos.set(0,level===8?579:level===7?465:level===6?345:level===3?163:level===2?135:124,level===8?755:level===3?815:0);yaw=pitch=bank=beat=0;
  airspeed=22;load=1;cameraPitch=path=fall=stick=crash=0;stalled=queued=false;camera.fov=60;camera.updateProjectionMatrix()
@@ -2151,12 +2302,12 @@ function help(){
  $('padBoost').hidden=!pad;
  $('padSound').hidden=!pad;
  $('padToggle').hidden=!pad;
- $('controls').innerHTML=pad?'Left stick &nbsp; Bank & pitch <b>A</b> Flap <b>B</b> Hold to boost<br><b>LB / RB</b> Double-tap to barrel roll · 3 s cooldown<br><b>View</b> Restart <b>Y</b> Camera <b>Menu</b> Pause <b>LB / RB</b> Landscape in menu':'Arrows or WASD &nbsp; Bank & pitch <b>Space</b> Flap <b>E</b> Hold to boost<br><b>R</b> Restart <b>C</b> Camera <b>Esc</b> Pause';
- $('controls').innerHTML+='<br><b>'+(pad?'X':'Shift')+'</b> Super boost · '+superMultiplier+'× thrust for '+superDuration+' s · '+superRecharge+' s recharge';
+ $('controls').innerHTML=pad?'Left stick &nbsp; Bank & pitch <b>A</b> Flap <b>B</b> Hold to boost<br><b>LB / RB</b> Tap to yaw · Hold to steer · Double-tap to roll · '+rollCooldown+' s cooldown<br><b>View</b> Restart <b>Y</b> Camera <b>Menu</b> Pause <b>LB / RB</b> Landscape in menu':'Arrows or WASD &nbsp; Bank & pitch <b>Space</b> Flap <b>E</b> Hold to boost<br><b>R</b> Restart <b>C</b> Camera <b>Esc</b> Pause';
+ $('controls').innerHTML+='<br><b>'+(pad?'X':'Shift')+'</b> Super boost · '+(superAcceleration/boostAcceleration)+'× thrust for '+superDuration+' s · '+superRecharge+' s recharge';
  $('hint').textContent=pad?'Push forward to dive · Pull back to climb · Tap A to flap · Hold to recover':'↑ Dive　 ↓ Pull up　 ← → Bank　 Tap Space to flap · Hold to recover';
 }
 function menu(){
- tapSide=0;
+ clearRudder();
  flightAudio.setPlaying(false);
  playing=false;keys={};queued=false;$('menu').hidden=false;$('pause').hidden=true;$('hint').style.opacity=0;
  $('mode').textContent=started?'Flight paused':'Free flight';
@@ -2164,6 +2315,7 @@ function menu(){
 }
 function play(){
  if(playing)return;
+ resetTiming();
  flightAudio.setPlaying(true);
  flyTime=started?10:0;playing=started=true;$('menu').hidden=true;$('pause').hidden=false;$('hint').style.opacity=flyTime?0:1;
  document.activeElement.blur()
@@ -2191,16 +2343,17 @@ onkeyup=e=>keys[e.code]=false;
 const down=(a,b)=>+(!!keys[a]||!!keys[b]);
 function gamepad(pads=navigator.getGamepads?.()||[]){
  let old=!!pad;pad=Array.from(pads).find(p=>p&&p.mapping==='standard');
- if(!pad)tapSide=0;
+ if(!pad&&old)clearRudder();
  if(old!==!!pad)help();
  const buttons=pad?pad.buttons.map(b=>b.pressed):[],tap=i=>buttons[i]&&!previous[i];
  if(playing){
  if(tap(9))menu();else if(tap(3))first=!first;
- if(playing&&!crash&&!rollWait&&(tap(4)||tap(5))){
-  const side=tap(4)&&tap(5)?0:tap(4)?-1:1;
+ if(playing&&!crash&&(tap(4)||tap(5))){
+  const side=buttons[4]&&buttons[5]?0:tap(4)?-1:1;
   if(side&&side===tapSide&&flyTime-tapTime<=doubleTapWindow){
-   rollSide=side;rollPhase=0;rollWait=rollCooldown;tapSide=0
-  }else{tapSide=side;tapTime=flyTime}
+   clearRudder();
+   if(!rollWait){rollSide=side;rollPhase=0;rollWait=rollCooldown}
+  }else{clearRudder();tapSide=side;tapTime=flyTime}
  }
  if(tap(2))startSuperBoost();
  if(tap(0))queued=true; if(tap(8))reset()
@@ -2247,7 +2400,7 @@ function hit(){
  if(level===1&&Math.abs(wrap(pos.x-sunCourt[0]))<120&&Math.abs(wrap(pos.z-sunCourt[1]))<45){
   if(hitsParts(sunParts,wrap(pos.x-sunCourt[0]),pos.y-sunAltitude(),wrap(pos.z-sunCourt[1])))return true
  }
- return hitsParts(obstacles,pos.x,pos.y,pos.z)
+ return hitsParts(nearbyParts(pos.x,pos.z),pos.x,pos.y,pos.z)
 }
 function hitsParts(parts,px,py,pz){
  for(let o of parts){
@@ -2392,7 +2545,9 @@ function advanceFlight(dt,turn,pull){
 }
 const facing=()=>pitch-.14*fall;
 function startSuperBoost(){
- if(playing&&!crash&&!superLeft&&!superWait)superLeft=superDuration;
+ if(playing&&!crash&&!superLeft&&!superWait){
+  superLeft=superDuration;rechargedAt=null
+ }
 }
 function boost(dt,held){
  // A single press commits the full burst. Recharge begins at burnout.
@@ -2401,8 +2556,13 @@ function boost(dt,held){
   superLeft-=burst;
   if(superLeft<1e-8){superLeft=0;superWait=superRecharge}
  }
- superWait=max(0,superWait-(dt-burst));
- if(superWait<1e-8)superWait=0;
+ if(superWait>0){
+  superWait-=dt-burst;
+  if(superWait<1e-8){
+   superWait=0;rechargedAt=age;
+   flightAudio.recharge()
+  }
+ }
  const unlimited=unlimitedBoost.checked;
  if(unlimited)reserve=boostSeconds;
  if(!held||unlimited)spent=false;
@@ -2415,11 +2575,29 @@ function boost(dt,held){
  if(!burst&&!burn)return;
  // Apply the impulse on the rider's longitudinal axis. Roll leaves that
  // axis unchanged, and the velocity can still lag well behind the nose.
- const impulse=boostAcceleration*(superMultiplier*burst+burn);
+ const impulse=superAcceleration*burst+boostAcceleration*burn;
  const vx=horizontal()+impulse*cos(facing());
  const vy=airspeed*sin(path)+impulse*sin(facing());
  path=Math.atan2(vy,vx);
  airspeed=Math.hypot(vx,vy);
+}
+function clearRudder(){
+ tapSide=rudderSide=rudderTime=rudderRate=0
+}
+function steerRudder(dt){
+ // Wait for the roll gesture to resolve before changing the heading.
+ if(tapSide&&flyTime-tapTime>doubleTapWindow){
+  rudderSide=tapSide;tapSide=0;rudderTime=.2
+ }
+ if(!rudderSide)return;
+ const held=previous[rudderSide<0?4:5];
+ const active=held?dt:min(dt,rudderTime);
+ rudderTime=max(0,rudderTime-dt);
+ // A short tap commands 3.6 degrees at 18 degrees per second. Smooth the turn and coast to a stop.
+ const target=rudderSide*PI/10*(active/dt);
+ rudderRate=approach(rudderRate,target,dt*16);
+ if(Math.abs(rudderRate)<.0001&&!active){rudderSide=rudderRate=0;return}
+ if(!stalled)yaw+=rudderRate*dt
 }
 function fly(dt){
  if(crash){
@@ -2433,6 +2611,7 @@ function fly(dt){
  const wind=updraft(),prior=rise;
  boost(dt,keys.KeyE||previous[1]);
  const travel=advanceFlight(dt,turn,pull);
+ steerRudder(dt);
  // A bounded acceleration toward the local wind speed carries through exits.
  rise+=clamp((26*wind-rise)*1.55,-9,12)*dt;
  pos.y+=(prior+rise)*.5*dt;
@@ -2593,6 +2772,9 @@ const shockwave=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
 }));
 shockwave.frustumCulled=false;shockwave.renderOrder=1000;scene.add(shockwave);
 function updateWake(dt,fp){
+ const pulse=rechargedAt===null?0:1-smooth((age-rechargedAt)/1.5);
+ readyHalo.visible=playing&&!fp&&!crash&&pulse>0;
+ readyHalo.material.uniforms.pulse.value=pulse;
  const elapsed=superDuration-superLeft;
  shockwave.visible=playing&&!crash&&superLeft>0;
  shockwave.material.uniforms.elapsed.value=elapsed;
@@ -2609,6 +2791,10 @@ function updateWake(dt,fp){
  wings.forEach((wing,i)=>wakeParams.tips.value[i].set(i?3.55:-3.55,.4,.68)
   .multiply(wing.scale).applyQuaternion(wing.quaternion))
 }
+function showReading(id,value){
+ const field=$(id);
+ if(field.textContent!==value)field.textContent=value
+}
 function view(deltaView=1/60){
  snowfall.visible=level===2;
  breeze.uniforms.tint.value.set([0xe6ffff,0xffedb8,0xc0faff,0xffd999,0xe1fff7,0xfff7ac,0x9bffff,0xfff2a6,0xfffbdb][level]);
@@ -2624,12 +2810,12 @@ function view(deltaView=1/60){
  const buffet=climbRate()>stallClimbSpeed?0:stalled?1:clamp((stallSpeed+2-horizontal())/2,0,1)*clamp(1+path*2,0,1);
  $('hud').hidden=!playing||!!crash||!$('instruments').checked;
  if(!$('hud').hidden){
-  $('forward').textContent=horizontal().toFixed(1);
+  showReading('forward',horizontal().toFixed(1));
   $('forward').style.color=warning?'#ff997c':buffet?'#ffdc85':'';
   const climb=Math.round(climbRate()*10)/10;
-  $('vertical').textContent=(climb>0?'+':'')+climb.toFixed(1);
-  $('elevation').textContent=Math.round(pos.y);
-  $('superStatus').textContent=superLeft?'Active':superWait?Math.ceil(superWait)+' s':'Ready';
+  showReading('vertical',(climb>0?'+':'')+climb.toFixed(1));
+  showReading('elevation',String(Math.round(pos.y)));
+  showReading('superStatus',superLeft?'Active':superWait?Math.ceil(superWait)+' s':'Ready');
  }
 
  const flex=.065*(load-1)+.52*fall+.055*buffet*sin(age*19);
@@ -2685,17 +2871,24 @@ function view(deltaView=1/60){
  const extra=max(0,camera.position.y-420);
  scene.fog.far=level===8?4800:level===3?2200+min(1180,extra):min(2260,1640+extra);
  uniforms.sight.value.set(scene.fog.near,scene.fog.far);
+ // Repeated tiles share a single train simulation.
+ if(level===2)for(let i=0;i<carPositions.length;i++)
+  railAt(halfRail+36+age*23-i*27,carPositions[i]);
  tiles.forEach(t=>{
  let dx=max(0,Math.abs(t.position.x-camera.position.x)-1200);
  let dz=max(0,Math.abs(t.position.z-camera.position.z)-1200);
+ t.visible=dx*dx+dz*dz<(scene.fog.far+88)**2;
+ if(!t.visible)return;
+ const x=camera.position.x-t.position.x,z=camera.position.z-t.position.z;
  for(let c of t.children){
  if(c.name==='section'){
   const bounds=c.geometry.boundingBox;
-  const x=camera.position.x-t.position.x,z=camera.position.z-t.position.z;
   const gapX=max(0,bounds.min.x-x,x-bounds.max.x);
   const gapZ=max(0,bounds.min.z-z,z-bounds.max.z);
-  c.visible=gapX*gapX+gapZ*gapZ<scene.fog.far**2;
-  c.geometry.setDrawRange(0,pos.y>(level===6?1300:850)?c.geometry.userData.high:Infinity);
+  const range2=gapX*gapX+gapZ*gapZ;
+  c.visible=range2<scene.fog.far**2;
+  // Hysteresis avoids oscillation while circling near a boundary.
+  c.userData.distant=range2>(c.userData.distant?800:880)**2;
   continue
  }
  c.visible=level>=7||level===3||pos.y<=(level===6?1300:850);
@@ -2719,7 +2912,7 @@ function view(deltaView=1/60){
   c.children[0].scale.y=.68+.32*sin(age*5.2)
  }
  if(c.name==='train'){
-  const rail=railAt(halfRail+36+age*23-c.userData.index*27);
+  const rail=carPositions[c.userData.index];
   c.position.set(rail.x,102,rail.z);c.rotation.y=-rail.angle
  }
  if(c.name==='mitten')c.rotation.z=yetiWave();
@@ -2728,15 +2921,14 @@ function view(deltaView=1/60){
  c.position.set(x,cable(x),c.position.z)
  }
  }
- t.visible=Math.hypot(dx,dz)<scene.fog.far+88;
- 
  });
  uniforms.time.value=age
 }
 build(0);
-let last=performance.now(),frames=0,elapsed=0;
+let last=performance.now();
 function loop(now){
  let delta=(now-last)/1000,dt=min(.065,delta);last=now;age+=dt;
+ const begin=performance.now(),wasPlaying=playing;
  gamepad();
  if(playing){
   const n=Math.ceil(dt*100);
@@ -2744,12 +2936,7 @@ function loop(now){
   flightAudio.update(airspeed,rise,boosting,crash,superLeft?superDuration-superLeft:-1)
  }
  view(dt);renderer.render(scene,camera);
- if(playing&&delta<.25){
- elapsed+=delta;frames++;
- if(elapsed>3){
- if(frames/elapsed<39&&quality>.62){quality*=.79;resize()}
- frames=elapsed=0
- }}
+ if(wasPlaying&&playing)adaptResolution(delta,(performance.now()-begin)/1000);
  requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop);

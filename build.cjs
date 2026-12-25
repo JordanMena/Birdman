@@ -2,19 +2,41 @@ const fs=require('fs'),read=file=>fs.readFileSync(file,'utf8');
 const sources={
   "wind": "music-9s-407ad2309ce4.wav",
   "flap": "music-0.8s-3be678e62a35.wav",
+  "wipeout": "music-1.6s-a82ad59af193.wav",
   "boost": "music-3.5s-2a76ede54fd8.wav",
   "superBoost": "music-2s-635cf71fca4a.wav",
+  "recharge": "music-1.5s-5c035f02adc7.wav",
   "pause": "music-0.5s-457dfdc5a07e.wav",
   "resume": "music-0.5s-daee6b14288f.wav"
 };
 const clips={};
+// Reuse the recorded impact for two lighter, faster bounces. Mix once
+// while packing so the entire tumble plays as one non-looping clip.
+function tumble(data){
+ const mix=Buffer.alloc(1.55*48000*4);
+ for(const [delay,rate,gain] of [[0,1,1],[.42,1.13,.53],[.73,1.26,.27]]){
+  const start=Math.round(delay*48000);
+  for(let i=0;start+i<mix.length/4;i++){
+   const frame=i*rate,j=Math.floor(frame),fraction=frame-j;
+   if(j+1>=data.length/4)break;
+   for(let ch=0;ch<4;ch+=2){
+    const src=j*4+ch,dst=(start+i)*4+ch;
+    const sample=data.readInt16LE(src)*(1-fraction)+data.readInt16LE(src+4)*fraction;
+    const value=mix.readInt16LE(dst)+sample*gain*Math.min(1,i/96);
+    mix.writeInt16LE(Math.max(-32768,Math.min(32767,Math.round(value))),dst)
+   }
+  }
+ }
+ return mix
+}
 for(const [key,file] of Object.entries(sources)){
  const wav=fs.readFileSync('sounds/'+file);
  // PCM16 stereo at 48 kHz. Keep the original files untouched.
  if(wav.toString('ascii',36,40)!=='data'||wav.readUInt32LE(24)!==48000||
     wav.readUInt16LE(22)!==2||wav.readUInt16LE(34)!==16)throw Error(file);
- const start={wind:.75,flap:.079,boost:.11,superBoost:0,pause:.018,resume:.02}[key];
- const data=wav.subarray(44+Math.round(start*48000)*4);
+ const start={wind:.75,flap:.079,wipeout:.215,boost:.11,superBoost:0,recharge:0,pause:.018,resume:.02}[key];
+ const trimmed=wav.subarray(44+Math.round(start*48000)*4);
+ const data=key==='wipeout'?tumble(trimmed):trimmed;
  // Blend the last part of the recording into its beginning. Playback
  // resumes immediately after the portion already heard in the crossfade.
  const overlap={wind:.85,boost:.32}[key]||0;
