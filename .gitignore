@@ -1,17 +1,8 @@
 node_modules/
 
 # Local screenshots from flight and rendering checks
-/boost*.jpg
+*.[jJ][pP][gG]
 /computer_specs.png
-/fog-*.jpg
-/high.jpg
-/low*.jpg
-/scape*.jpg
-/tour*.jpg
-/tuck.jpg
-/view*.jpg
-/wind.jpg
-/woods.jpg
 
 # Editor and operating system files
 .DS_Store
