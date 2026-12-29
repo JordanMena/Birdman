@@ -10,9 +10,22 @@ const {chromium}=require('playwright-core');
  shots.push([43,119,9,-188,95,362],[-520,119,256,-904,101,-134],
   [-161,232,561,-606,86,863],[412,700,644,-211,21,24],[-467,58,85,-101,47,189],
   [86,171,48,-187,81,464],[-540,113,162,-27,84,139]);
+ shots[2]=[-439,351,-553,-788,190,-880];
+ shots[3]=[138,284,-384,105,244,-812];
+ shots.push([-575,284,-693,-750,311,-843],[-1070,476,-651,-788,186,-880],[-210,227,-276,-730,171,-836]);
+ shots.push([339,334,-495,105,260,-812],[0,154,-124,105,212,-812]);
+ shots.push([0,0,0,0,0,0],[161,63,1041,161,68,790],[402,266,1132,161,58,825],[161,111,1143,161,83,791]);
  for(const [i,shot] of shots.entries()){
  const jpg=await p.evaluate(([x,y,z,a,h,d])=>{
+ if(x===-575||x===-439)age=1.1;
  pos.set(x,y,z);view();pilot.visible=false;
+ if(x===0&&y===0){
+  age=0;updateVultures();
+  const m=new T.Matrix4();
+  vultures.children[0].getMatrixAt(0,m);
+  [a,h,d]=m.elements.slice(12,15);
+  pos.set(a+4,h+13,d-12);view();pilot.visible=false
+ }
  camera.position.copy(pos);camera.lookAt(a,h,d);renderer.render(scene,camera);
  return renderer.domElement.toDataURL('image/jpeg',.91).split(',')[1]
  },shot);
@@ -20,6 +33,22 @@ const {chromium}=require('playwright-core');
  }
  const report=await p.evaluate(()=>{
  const issues=[];
+ const pose=new T.Matrix4(),savedAge=age;
+ pos.set(0,120,0);
+ for(const [i,route] of vultureRoutes.entries()){
+  pos.set(route[0],route[2],route[1]);
+  for(let step=0;step<360;step++){
+   age=step*PI/180/Math.abs(route[5]);
+   updateVultures();
+   vultures.children[0].getMatrixAt(i,pose);
+   const [x,y,z]=pose.elements.slice(12,15),ground=terrain(x,z);
+   pos.set(x,y,z);
+   if(!ground||y-ground<20||hit()){
+    issues.push({name:'vulture',i,x,y,z,ground});break
+   }
+  }
+ }
+ age=savedAge;
  function clear(name,x,y,z){
   pos.set(x,y,z);if(hit()&&!issues.some(e=>e.name===name))issues.push({name,x,y,z,ground:terrain(x,z)})
  }
@@ -42,7 +71,13 @@ const {chromium}=require('playwright-core');
  for(let dz=-60;dz<=60;dz+=3){
   for(const dx of [-192,-96,0,96,192])clear('capital',dx,37,-408+dz);
   for(const dx of [-96,0,96])clear('lake',-690+dx,24,454+dz);
-  clear('gate',161,65,790+dz)
+ }
+ const [gx,gz]=catGate;
+ for(let dz=-255;dz<=255;dz++){
+  for(const dx of [-23,0,23])for(const h of [43,65,79])clear('promenade',gx+dx,h,gz+dz);
+ }
+ for(const end of [-1,1])for(const d of [129,175]){
+  for(let dx=-65;dx<=65;dx++)clear('side bay',gx+dx,61,gz+end*d)
  }
  for(const s of [-1,1]){
   for(let x=245;x<=403;x+=4)for(let z=-510;z<=-306;z+=4){
@@ -51,11 +86,20 @@ const {chromium}=require('playwright-core');
   for(let z=-505;z<=-311;z+=2)clear('cross street',s*321,111,z);
  }
  for(let x=-395;x<=395;x+=3)clear('bridge deck',x,153,-408);
- clear('crater',-657,296,-672);
+ clear('former volcano approach',-657,165,-672);
+ clear('over serpent',snakeX,380,snakeZ);
+ for(const [x,y,z] of [[10,259,26],[0,28,122],[0,86,-104]]){
+  pos.set(x,y,z).applyAxisAngle(V(0,1,0),snakeYaw).add(V(snakeX,52,snakeZ));
+  if(!hit())issues.push({name:'serpent',x,y,z})
+ }
  for(const [x,z] of currents[1])clear('thermal',x,terrain(x,z)+55,z);
- for(const t of [0,2,6]){
+ for(const t of [0,Math.PI/.83/2,3*Math.PI/.83/2]){
   age=t;view();pos.set(105,sunAltitude(),-812);if(!hit())issues.push({name:'sun'});
-  clear('shrine',105,89,-812)
+  for(const s of [-1,1]){
+   pos.set(105+s*106*sunScale,sunAltitude()-38*sunScale,-812+23*sunScale);
+   if(!hit())issues.push({name:'palm',t,s})
+  }
+  for(let z=-960;z<=-650;z+=3)clear('shrine',105,89,z)
  }
  for(const thermal of [false,true]){
   reset();keys={};

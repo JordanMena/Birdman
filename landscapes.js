@@ -5,6 +5,12 @@ const giants=[[-178,-365,286,0xe34249],[241,-584,262,0x9753bf],[-771,113,253,0xf
  [808,215,292,0xd64674],[913,-447,272,0xf37847],
  [-156,700,269,0xb052a1],[384,488,281,0xf4a431],[-888,-550,259,0xd94b50],[664,-1013,255,0x7864cc]];
 const astralHeights=[345,482,422,375,510];
+const jadeSpan={x:822,z:194,half:280,bank:19,clearance:212};
+const jadeCastle={x:320,z:875,y:84,radius:262};
+function jadeWaterway(x,z){
+ const dx=Math.abs(wrap(x-jadeSpan.x)),dz=wrap(z-jadeSpan.z);
+ return Math.hypot(max(0,dx-jadeSpan.half),dz)
+}
 function landmarks(){
  if(level===4)return [[0,-365,140,-12],[-235,-510,145,164],[655,115,184,-10],[-650,610,185,-12],[320,875,135,84]];
  if(level===5)return [[-178,-365,130,26],[540,-140,170,33],[-605,530,155,28],[440,920,175,32],[-530,-810,145,44]];
@@ -18,6 +24,13 @@ function prepareLandscape(){
   const r=75+random()*116;
   hills.push([x,z,r,r*(.6+.56*random()),level===4?55+random()*230:20+random()*85])
  }
+ // Keep the original hill sampling sequence so moving the bridge doesn't
+ // reroll every mountain on the map. Reserve its new channel after sampling.
+ if(level===4){
+  sites[2]=[jadeSpan.x,jadeSpan.z,jadeSpan.clearance,-12];
+  sites[4]=[jadeCastle.x,jadeCastle.z,jadeCastle.radius,jadeCastle.y]
+ }
+ if(level===5)sites[2]=[hollowVillage.x,hollowVillage.z,264,hollowVillage.y];
  return {sites,hills}
 }
 let landscape;
@@ -33,8 +46,25 @@ function landscapeHeight(x,z,n){
  }
  y+=n*(level===4?1.45:.64);
  for(const [a,b,r,h] of landscape.sites){
-  const t=smooth((1.36-Math.hypot(wrap(x-a),wrap(z-b))/r)/.57);
+  if(level===4&&a===jadeCastle.x&&b===jadeCastle.z){
+   const dx=wrap(x-a),dz=wrap(z-b),d=Math.hypot(dx,dz);
+   // Lower neighboring karsts into a channel, including across the tile seam.
+   y+=(min(y,-18)-y)*smooth((458-d)/80);
+   const angle=Math.atan2(dz,dx);
+   const shore=r+10*sin(5*angle)+7*cos(8*angle);
+   // Keep a full grid cell of level ground outside the corner eaves.
+   y=max(y,min(h,h*(shore-d)/(shore-212)));
+   continue
+  }
+  const bridge=level===4&&a===jadeSpan.x&&b===jadeSpan.z;
+  const distance=bridge?jadeWaterway(x,z):Math.hypot(wrap(x-a),wrap(z-b));
+  const t=smooth((1.36-distance/r)/.57);
   y+=(h-y)*t
+ }
+ if(level===4){
+  const dx=Math.abs(wrap(x-jadeSpan.x))-jadeSpan.half,dz=wrap(z-jadeSpan.z);
+  const shore=Math.hypot(dx,dz*1.14)+3*sin(dx*.12)*cos(dz*.15);
+  y=max(y,min(jadeSpan.bank,(78-shore)*.85))
  }
  return y
 }
@@ -45,11 +75,13 @@ function landscapeSites(){
  for(let j=0;j<1850;j++){
   const x=random()*size-1200,z=random()*size-1200,y=terrain(x,z);
   if(level===5&&giants.some(([a,b])=>Math.hypot(x-a,z-b)<68))continue;
-  if(y<3||Math.abs(x)<92&&z<95&&z>-740||
+  if(level===5&&Math.abs(x-snailLog.x)<345&&Math.abs(z-snailLog.z)<111)continue;
+  if(y<3||level===4&&jadeWaterway(x,z)<110||Math.abs(x)<92&&z<95&&z>-740||
     landscape.sites.some(([a,b,r])=>Math.hypot(x-a,z-b)<r)||
     currents[level].some(([a,b])=>Math.hypot(wrap(x-a),wrap(z-b))<85))continue;
   const h=6+random()*21;
   if(level===4){
+   if(jadeFalls.some(([u,v,, ,width])=>Math.hypot(x-u,z-v)<width+20))continue;
    if(Math.abs(terrain(x+9,z)-y)>11)continue;
    for(let k=-1;k<=1;k++){
     const top=y+h*(1-.28*k*k);
@@ -70,8 +102,11 @@ function drifters(){
  for(const [index,[a,b,r,h]] of landscape.sites.entries())for(let i=0;i<65;i++){
   const t=random()*2*PI,d=r*random(),x=a+d*cos(t),z=b+d*sin(t),y=(level===6?astralHeights[index]-80:max(0,h)+15)+random()*147;
   if(level===4){
-   solid('tower',x,y,z,1.65,3.7,1.65,i%3?0xff8350:0xffcc63);
-   solid('tube',x,y-1.9,z,1,.56,1,0x753639)
+   const castle=a===jadeCastle.x,orbit=194+d*.32;
+   const lanternX=castle?a+orbit*cos(t):x;
+   const lanternZ=castle?b+orbit*sin(t):a===jadeSpan.x&&Math.abs(z-b)<42?b+(z<b?-1:1)*(42+Math.abs(z-b)):z;
+   solid('tower',lanternX,y,lanternZ,1.65,3.7,1.65,i%3?0xff8350:0xffcc63);
+   solid('tube',lanternX,y-1.9,lanternZ,1,.56,1,0x753639)
   }else if(level===5){
    for(let s of [-1,1])solid('rock',x+s*1.3,y,z,1.7,.38,1.3,i%2?0xffdf60:0x74e4f2,s*.66)
   }else{
@@ -115,28 +150,8 @@ function jade(){
   solid('rock',x,y+n*24+33,z,6,6,6,gilt)
  }
  pagoda(-235,164,-510,5);
- // Lantern bridge with a clear central span.
- for(const s of [-1,1]){
-  const x=655+s*182;
-  solid('rock',x,-6,115,51,17,47,0x677774);
-  solid('tube',x,8,115,26,3,27,0x91b553);
-  for(const side of [-1,1]){
-   solid('tube',x,17,115+side*17,2,17,2,ink);
-   solid('tower',x,27,115+side*17,4,7,4,gilt);
-   solid('cone',x,33,115+side*17,6,6,6,ink)
-  }
- }
- for(let k=-10;k<=10;k++){
-  const x=655+16*k,y=73-.64*k*k;
-  solid('box',x,y,115,21,5,26,red,-Math.atan(.08*k));
-  for(let s of [-1,1]){
-   solid('box',x,y+4,115+s*12,2,12,2,red);
-   solid('box',x,y+8,115+s*12,21,1.6,2,red,-Math.atan(.08*k));
-   solid('rock',x,y+11,115+s*12,2,2,2,gilt);
-   if(Math.abs(k)>=6)solid('tube',x,y/2-1,115+s*10,3,y+3,3,ink)
-  }
- }
- // Lotus pool and the three pavilions of the southern terrace.
+ lanternBridge();
+ // Lotus pool and the island fortress.
  for(let i=0;i<39;i++){
   const a=i*2.4,r=22*Math.sqrt(i),x=-650+r*sin(a),z=610+r*cos(a);
   solid('tube',x,1,z,15,2,14,0x549754);
@@ -145,10 +160,245 @@ function jade(){
    solid('rock',x+7*cos(t),7,z-7*sin(t),4,10,4,j%2?0xff82a7:0xffc7ca,-.83,t)
   }
  }
- for(let k=-1;k<=1;k++)pagoda(320+k*78,84,875+38*k*k,k?1:3)
+ islandCastle()
 }
 
-function mushroom(x,y,z,h,c,home=false){
+function islandCastle(){
+ const {x:cx,y:base,z:cz}=jadeCastle;
+ const red=0xc73929,wood=0x802528,gold=0xffbb40,ivory=0xffebc5,ink=0x203748;
+ const stone=0x687784,cap=0x9ba4a2,tiles=0x18626b;
+ const part=(type,x,y,z,...args)=>solid(type,cx+x,base+y,cz+z,...args);
+ const box=(x,y,z,w,h,d,c,angle=0)=>part('box',x,y,z,w,h,d,c,angle);
+ // Nested rectangular rings make a curved hip roof. The corners sweep
+ // upward near the eaves while the upper rings steepen into the ridge.
+ function roof(x,y,z,w,d,h){
+  function edge(side,i,t,dy){
+   const u=i/4-1;
+   const a=w-(w-d*.12)*t,b=d*(1-.96*t);
+   const lift=h*(t*t+.31*(1-t)**3*u**4);
+   const dx=[u*a,a,-u*a,-a][side],dz=[-b,u*b,b,-u*b][side];
+   return [cx+x+dx,base+y+lift+dy,cz+z+dz]
+  }
+  function band(t,v,lo,hi,color){
+   const tint=C(color);
+   for(let s=0;s<4;s++)for(let i=0;i<8;i++){
+    const a=edge(s,i,t,lo),b=edge(s,i,v,hi),c=edge(s,i+1,v,hi),d=edge(s,i+1,t,lo);
+    for(const p of [a,b,c,a,c,d])point(...p,tint)
+   }
+  }
+  band(0,0,-3,-1,wood);band(0,0,-1,0,gold);
+  for(let j=0;j<5;j++){
+   const t=j/5,v=(j+1)/5;
+   band(t,v,0,0,j===0?ink:tiles);
+   // Match the stepped collision envelope to the narrowing roof.
+   const bottom=j?h*t*t:-3,top=h*v*v;
+   obstacles.push({type:'box',x:cx+x,y:base+y+(bottom+top)/2,z:cz+z,
+    w:w-(w-d*.12)*t,h:(top-bottom)/2,d:d*(1-.96*t),rz:0,ry:0})
+  }
+  box(x,y-3,z,w*1.8,2,d*1.8,wood);
+  box(x,y+h,z,d*.32,2.8,d*.13,ink);
+  for(const s of [-1,1])for(const k of [-1,1])
+   part('rock',x+s*w,y+h*.31,z+k*d,1.8,2.4,1.8,gold)
+ }
+ function hall(x,y,z,w,d,h){
+  box(x,y+h/2,z,w*2,h,d*2,ivory);
+  box(x,y+1,z,w*2+6,3,d*2+6,wood);
+  box(x,y+h-2,z,w*2+8,4,d*2+8,red);
+  for(const s of [-1,1]){
+   // Dark recessed windows divided by vermilion columns on all four faces.
+   box(x,y+h*.54,z+s*d,w*1.86,h*.46,1,ink);
+   box(x+s*w,y+h*.54,z,1,h*.46,d*1.86,ink);
+   for(let i=-3;i<=3;i++){
+    box(x+w*i/3,y+h/2,z+s*d,2,h,2,red);
+    box(x+s*w,y+h/2,z+d*i/3,2,h,2,red)
+   }
+   box(x,y+h*.3,z+s*(d+1),2*w,1,1,gold);
+   box(x+s*(w+1),y+h*.3,z,1,1,2*d,gold)
+  }
+ }
+ function lantern(x,y,z){
+  part('rock',x,y,z,3.1,4.7,3.1,0xff4626);
+  for(const s of [-1,1])part('tube',x,y+s*4,z,2,1.5,2,gold);
+  part('tube',x,y-6,z,.6,4,.6,red)
+ }
+ // The gatehouses and the keep all straddle the same clear flight line.
+ function portal(z,w,d){
+  for(const s of [-1,1]){
+   box(s*(w+22)/2,21,z,w-22,42,d,stone);
+   box(s*23,21,z,4,42,d+2,red);
+   for(const k of [-1,1]){
+    box(s*26,36,z+k*d/2,16,5,4,red,s*.75);
+    lantern(s*30,32,z+k*(d/2+4))
+   }
+  }
+  box(0,44,z,w*2,10,d,stone);
+  box(0,49,z,w*2+4,3,d+4,cap);
+  for(const s of [-1,1]){
+   box(0,40,z+s*d/2,54,5,4,red);
+   box(0,43,z+s*(d/2+2),15,9,2,ink);
+   box(0,43,z+s*(d/2+3),5,5,1,gold,PI/4)
+  }
+ }
+ box(0,.2,0,34,.7,348,0xe3bd8d);
+ portal(0,60,92);
+ for(let i=0;i<5;i++){
+  const y=50+i*35,w=53-i*8,d=40-i*5;
+  hall(0,y,0,w,d,23);
+  roof(0,y+25,0,w+15,d+14,17);
+  for(const s of [-1,1]){
+   box(0,y+5,s*(d+5),2*w+12,2,2,red);
+   for(let j=-4;j<=4;j++)box(j*w/4,y+3,s*(d+5),1,7,1,red)
+  }
+ }
+ part('tower',0,244,0,3,28,3,gold);
+ for(let i=0;i<4;i++)part('tube',0,235+5*i,0,6-i,1.8,6-i,gold);
+ part('rock',0,259,0,3.5,5,3.5,gold);
+ for(const s of [-1,1]){
+  portal(s*102,37,28);
+  hall(0,50,s*102,31,13,16);
+  roof(0,68,s*102,43,23,15);
+  box(s*126,10,0,15,21,202,stone);
+  box(s*126,26,0,11,12,200,ivory);
+  box(s*126,33,0,18,3,202,ink);
+  for(const k of [-1,1]){
+   box(76*k,10,102*s,78,21,15,stone);
+   box(76*k,26,102*s,78,12,11,ivory);
+   box(76*k,33,102*s,78,3,18,ink);
+   const x=126*k,z=102*s;
+   box(x,12,z,44,25,44,stone);
+   box(x,25,z,46,3,46,cap);
+   for(let j=0;j<2;j++){
+    const w=19-j*5,y=26+j*27;
+    hall(x,y,z,w,w,17);
+    roof(x,y+19,z,w+10,w+10,13)
+   }
+   part('tower',x,89,z,2,11,2,gold);
+   // Garden courts and lantern-lined paths on both sides of the gates.
+   box(67*k,.3,71*s,106,.7,12,0xe3bd8d);
+   tree(cx+91*k,base,cz+41*s,17,false,true);
+   tree(cx+105*k,base,cz+13*s,13,true);
+   tree(cx+76*k,base,cz+139*s,18,false,true);
+   tree(cx+110*k,base,cz+140*s,12,true);
+   for(const offset of [59,84,135,164]){
+    part('tube',21*k,6,s*offset,1,13,1,ink);
+    lantern(21*k,15,s*offset);
+    part('cone',21*k,21,s*offset,5,4,5,ink)
+   }
+  }
+ }
+ for(let i=0;i<36;i++){
+  const a=i*PI/18,x=188*cos(a),z=188*sin(a);
+  if(Math.abs(x)>39&&Math.abs(z)<94)tree(cx+x,base,cz+z,11+4*cos(i*4),i%3!==0,i%3===0)
+ }
+}
+
+function lanternBridge(){
+ const {x:cx,z:cz,half,bank}=jadeSpan;
+ const red=0xdc3726,oxblood=0x94202a,gold=0xffb735,roof=0x175763,ink=0x223648;
+ const stone=0x788985,wood=0xca7350,cream=0xffeac1;
+ const part=(type,x,y,z,...rest)=>solid(type,cx+x,y,cz+z,...rest);
+ function beam(x,y,u,v,z,h,d,color){
+  part('box',(x+u)/2,(y+v)/2,z,Math.hypot(u-x,v-y)+.55,h,d,color,Math.atan2(v-y,u-x))
+ }
+ function lantern(x,y,z){
+  part('rock',x,y,z,3.6,5,3.6,0xff5125);
+  for(const s of [-1,1])part('tube',x,y+4*s,z,2.6,1.3,2.6,gold);
+  part('tube',x,y-6,z,.65,4,.65,oxblood)
+ }
+ // A level bay under each pavilion separates the crown from the approaches.
+ function deck(x){
+  const d=Math.abs(x);
+  return d<140?114-34*(d/140)**2:d<=160?80:80-(80-bank)*(d-160)/(half-160)
+ }
+ const arch=x=>94-84*(x/140)**2;
+ for(let x=-half;x<=half;x+=20){
+  const y=deck(x),u=x+20,v=deck(u);
+  if(x<half){
+   beam(x,y-4,u,v-4,0,8,40,red);
+   beam(x,y,u,v,0,1.2,36,wood);
+   beam(x,y-8,u,v-8,0,2,41,oxblood)
+  }
+  for(const s of [-1,1]){
+   const z=18*s;
+   part('box',x,y+5,z,2.6,13,2.6,red);
+   part('rock',x,y+12,z,2.1,2.2,2.1,gold);
+   if(x===half)continue;
+   beam(x,y-2,u,v-2,20*s,1.5,1.4,gold);
+   beam(x,y+.65,u,v+.65,14*s,.35,1.1,cream);
+   for(const h of [4,10])beam(x,y+h,u,v+h,z,1.8,2.3,red);
+   if(x>=-140&&x<140){
+    const b=arch(x),c=arch(u);
+    beam(x,b,u,c,z,10,6,red);
+    beam(x,b,u,c,21*s,1.8,1.3,gold);
+    part('box',x,(y+b-8)/2,z,4,y-b-8,4,oxblood);
+    if(x< -60)beam(x,b+4,u,v-8,z,3,3,red);
+    if(x>=60)beam(x,y-8,u,c+4,z,3,3,red)
+   }
+   if(x%40===0&&Math.abs(x)!==160){
+    part('tube',x,y+15,z,1,12,1,ink);
+    lantern(x,y+22,z);
+    part('cone',x,y+28,z,5,4,5,roof)
+   }
+  }
+ }
+ for(const s of [-1,1]){
+  const x=s*150;
+  // Granite shoes, trestles and transverse ties frame the open arch.
+  for(const p of [150,200,240]){
+   const h=deck(p)-6;
+   part('box',s*p,3,0,p===150?32:16,12,48,stone);
+   for(const k of [-1,1]){
+    part('tube',s*p,h/2,k*16,p===150?7:4,h,p===150?7:4,oxblood);
+    part('tube',s*p,11,k*16,p===150?9:6,6,p===150?9:6,ink)
+   }
+   part('box',s*p,h-5,0,13,5,47,red)
+  }
+  for(const k of [-1,1]){
+   beam(150*s,17,200*s,50,16*k,5,5,red);
+   beam(200*s,12,240*s,31,16*k,4,4,red)
+  }
+  // Open-sided gates, with flared double eaves and pendant lanterns.
+  for(const i of [-1,1])for(const k of [-1,1]){
+   const a=x+i*13,b=k*20;
+   part('tube',a,100,b,2.5,48,2.5,red);
+   for(const y of [84,115,121])part('tube',a,y,b,3.3,2.5,3.3,gold);
+   part('box',a,119,b,10,4,10,oxblood);
+   lantern(x+i*23,113,k*28)
+  }
+  for(const k of [-1,1]){
+   part('box',x,117,k*20,39,4,4,red);
+   part('box',x,115,k*22,12,8,2,ink);
+   part('box',x,115,k*23,5,5,1,gold,PI/4)
+  }
+  for(let tier=0;tier<2;tier++){
+   const y=123+18*tier,r=26-6*tier;
+   part('box',x,y-1,0,2*r,3,2*r+10,red);
+   part('box',x,y+1,0,2*r+2,1.6,2*r+12,gold);
+   for(let j=0;j<5;j++){
+    const w=r-3*j;
+    part('box',x,y+3+j*2,0,w*2,2.5,w*2+10,j?roof:ink)
+   }
+   for(const k of [-1,1]){
+    part('box',x+k*r,y+5,0,15,3,2*r+13,roof,k*.38);
+    for(const i of [-1,1])part('rock',x+k*(r+6),y+9,i*(r+5),2,2,2,gold)
+   }
+   if(!tier)part('box',x,y+14,0,26,8,33,cream)
+  }
+  part('tower',x,158,0,3,14,3,gold);
+  part('rock',x,165,0,3.4,3.4,3.4,gold);
+  // Framed garden landings, leaving the middle of the path clear.
+  const end=half*s;
+  part('box',end+s*15,bank,0,34,1,35,0xe2b888);
+  for(const k of [-1,1]){
+   tree(cx+end+17*s,bank,cz+k*26,k===s?18:15,false,true);
+   tree(cx+end-14*s,bank,cz+k*32,13,true);
+   part('tube',end+s*27,bank+7,k*14,1.4,14,1.4,ink);
+   lantern(end+s*27,bank+16,k*14)
+  }
+ }
+}
+
+function mushroom(x,y,z,h,c){
  const r=h*.38,b=y+h*.77;
  solid('tower',x,y+h*.38,z,h*.14,h*.8,h*.14,0xffe2a9);
  solid('rock',x,b-h*.04,z,r,h*.085,r,0xffcb89);
@@ -158,43 +408,11 @@ function mushroom(x,y,z,h,c,home=false){
   solid('rock',x+r*.74*cos(t),b+h*.153,z-r*.74*sin(t),r*.146,r*.087,r*.14,0xfff5d9,-.46,t)
  }
  solid('rock',x,b+h*.224,z,r*.24,r*.054,r*.24,0xfff5d9);
- if(home){
-  solid('box',x,y+h*.15,z+h*.12,h*.126,h*.3,h*.05,0x783451);
-  solid('rock',x,y+h*.16,z+h*.154,h*.014,h*.014,h*.014,0xffb934);
-  for(let i=0;i<6;i++){
-   const a=i*PI/3;
-   solid('tube',x+h*.108*sin(a),y+h*.49,z+h*.108*cos(a),h*.052,h*.12,h*.052,0xffac35);
-   solid('box',x+h*.15*sin(a),y+h*.49,z+h*.15*cos(a),h*.016,h*.14,h*.016,0x854855)
-  }
- }
 }
 function hollow(){
- const cherry=0xe34249,plum=0x7743a8,gold=0xffab23;
- // The old toadstool and its saplings.
- for(const [x,z,h,c] of giants)mushroom(x,terrain(x,z)-3,z,h,c,x===-178);
- mushroom(-102,26,-297,61,gold,true);
- mushroom(-258,26,-315,80,plum,true);
- // A snail with a spiral shell and two stalk eyes.
- solid('rock',525,54,-140,107,27,38,0x54bba8);
- solid('rock',601,80,-140,30,51,27,0x76d6ac,-.39);
- solid('rock',498,111,-140,73,74,55,0xe48041);
- for(let s of [-1,1]){
-  const z=-140+s*18;
-  solid('tube',616,137,z,3,48,3,0x51aa91,-.18);
-  solid('rock',620,161,z,11,12,11,0xfff9e0);
-  solid('rock',627,162,z+s*4,5,7,5,0x362546);
-  for(let i=0;i<50;i++){
-   const a=i*.21,r=4+i*.96;
-   solid('rock',498+r*cos(a),111+r*sin(a),-140+s*51*Math.sqrt(1-(r/73)**2),6,6,6,0xffcd69)
-  }
- }
- // A village around a bubbling spring.
- for(let i=0;i<8;i++){
-  const a=i*PI/4;
-  mushroom(-605+95*cos(a),28,530+95*sin(a),65+31*sin(3*a),[plum,cherry,gold][i%3],true)
- }
- for(let i=0;i<3;i++)solid('tube',-605,29+i*3,530,43-6*i,4,43-6*i,[0x945676,0xe7a786,0x4fd5d0][i]);
- for(let i=0;i<13;i++)solid('rock',-605+11*sin(i),42+i*4,530+9*cos(i),3,4,3,0x9efff4);
+ for(const [x,z,h,c] of giants)if(x!==-178)mushroom(x,terrain(x,z)-3,z,h,c);
+ mushroomVillage();
+ fallenLog();
  // Fern arches growing in pairs over a slalom lane.
  for(let k=-1;k<=1;k++)for(let s of [-1,1]){
   const x=440+30*k,z=920+k*84;
@@ -209,7 +427,7 @@ function hollow(){
  for(let k=0;k<7;k++){
   const x=-530+90*cos(k*2.4),z=-810+90*sin(k*2.4),y=157+62*sin(3*k);
   solid('tube',x,(44+y)/2,z,3,y-44,3,0x698d37);
-  solid('rock',x,y,z,14,14,14,gold);
+  solid('rock',x,y,z,14,14,14,0xffab23);
   for(let j=0;j<48;j++){
    const v=1-(j+.5)/24,r=33*Math.sqrt(1-v*v);
    solid('rock',x+r*cos(j*2.4),y+33*v,z+r*sin(j*2.4),8,9,8,0xfff6de)

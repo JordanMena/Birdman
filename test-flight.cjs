@@ -1,12 +1,12 @@
 const T=require('three'),assert=require('node:assert/strict');
 const s=require('fs').readFileSync('flight.js','utf8');
-const part=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b));
+const part=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
 const camera={updateProjectionMatrix(){}},uniforms={offset:{value:{set(){}}}};
 const wrap=x=>x,$=()=>({style:{}});
 let chimes=0;
 const flightAudio={flap(){},recharge(){chimes++}};
 eval(part('const {sin','const uniforms')+part('let diveTime=','function help')+
- part('const down','function hit')+part('const beatLength','// Tapered')+`
+ part('const down','function hit()')+part('const beatLength','// Tapered')+`
 function hit(){return pos.y<=.55}
 function help(){}
 function shoulder(side){
@@ -118,6 +118,17 @@ for(const dt of [.01,1/120,1/144]){
  assert(-pos.z>515&&-pos.z<545);
  assert(go('',15).stall>0);
  start();
+ // Pitch after one second from level flight, at cruise and boost speeds.
+ for(const [speed,input,degrees] of [[22,-1,-52.8],[120,-1,-48.8],
+   [180,-1,-48.7],[120,-.593,-32.2],[120,1,28.5],[180,1,26.6]]){
+  start();airspeed=speed;
+  for(let i=0;i<Math.round(1/dt);i++)advanceFlight(dt,0,input);
+  assert(Math.abs(pitch*180/PI-degrees)<.5);
+  if(input===-1)assert(path<-.6);
+ }
+ start();go('KeyE',6);go('KeyW',1.35);
+ assert(path<-.7&&streamline>0);
+ start();
  const dive=go('KeyW',15);
  assert(dive.peak>85&&dive.peak<103);
  // Releasing the stick preserves the glide. Pulling back redirects speed
@@ -161,7 +172,8 @@ for(const dt of [.01,1/120,1/144]){
  assert(Math.abs(horizontal()-beforeBurst-160*dt)<1e-8&&reserve===6);
  go('',1);assert(boosting&&superLeft>0);
  pressX(true);
- go('',1-dt);assert(superLeft===0&&Math.abs(superWait-20)<1e-7);
+ go('',1-dt);assert(boosting&&Math.abs(superLeft-.5)<1e-7&&superWait===0);
+ go('',.5);assert(superLeft===0&&Math.abs(superWait-20)<1e-7);
  const beforeChime=chimes;
  unlimitedBoost.checked=true;
  for(let i=0;i<Math.round(19/dt);i++)boost(dt,false);
@@ -172,7 +184,7 @@ for(const dt of [.01,1/120,1/144]){
  assert(chimes===beforeChime+1&&rechargedAt!==null);
  boost(dt,false);assert.equal(chimes,beforeChime+1);
  pressX(true);assert(!superWait&&!superLeft);
- pressX(false);pressX(true);assert.equal(superLeft,2);
+ pressX(false);pressX(true);assert.equal(superLeft,2.5);
  assert.equal(rechargedAt,null);
  pressX(false);unlimitedBoost.checked=false;
  start();

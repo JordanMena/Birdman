@@ -20,7 +20,73 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
    const q=i*12-1200;
    if(Math.abs(terrain(q,1199.999)-terrain(q,-1200))>.1||Math.abs(terrain(1199.999,q)-terrain(-1200,q))>.1)issues.push('seam')
   }
-  for(const [x,y,z] of [[],[],[],[],[[655,35,115],[0,84,-365]],[[440,86,920]],[[0,345,-370],[-245,482,-425],[645,422,145],[-635,375,675],[275,470,740]],[[0,465,-580],[308,484,820]],[[193,430,87],[0,167,100],[684,94,100],[0,474,-960]]][id]){
+  if(id===4){
+   for(const [x,z,yaw,scale] of junkMoorings){
+    for(let dx=-50;dx<=50;dx+=5)for(let dz=-15;dz<=15;dz+=5){
+     const u=x+scale*(dx*Math.cos(yaw)+dz*Math.sin(yaw));
+     const v=z+scale*(dz*Math.cos(yaw)-dx*Math.sin(yaw));
+     if(terrain(u,v)>0)throw Error('Beached junk')
+    }
+    pos.set(x,6,z);
+    if(!hit())throw Error('Missing hull collision');
+    pos.y=95;
+    if(hit())throw Error('Blocked flight above junk')
+   }
+   for(const [x,z,dx,dz,width,reach] of jadeFalls){
+    if(terrain(x,z)<190)throw Error('Missing waterfall lip');
+    for(const side of [-.6,0,.6]){
+     if(terrain(x+dx*reach-dz*width*side,z+dz*reach+dx*width*side)>0)
+      throw Error('Waterfall misses bay')
+    }
+   }
+   const dragon=land.getObjectByName('jadeDragon');
+   const skin=dragon.geometry.attributes.position.array;
+   const first=skin.slice(0,3);
+   for(let t=0;t<dragon.period;t+=.5){
+    dragon.swim(t);
+    for(let i=0;i<skin.length;i+=213){
+     const x=skin[i],y=skin[i+1],z=skin[i+2];
+     if(!Number.isFinite(x+y+z)||y<terrain(x,z)+5||hitsParts(nearbyParts(x,z),x,y,z))
+      throw Error('Dragon route obstructed at '+[t,x,y,z])
+    }
+   }
+   if(first.every((v,i)=>v===skin[i]))throw Error('Dragon is stationary');
+   const castle=jadeCastle;
+   for(let dx=-370;dx<=370;dx+=6)for(let dz=-370;dz<=370;dz+=6){
+    const r=Math.hypot(dx,dz),h=terrain(castle.x+dx,castle.z+dz);
+    if(r<=195&&Math.abs(h-castle.y)>.01)throw Error('Uneven castle terrace');
+    if(r>=290&&r<=370&&h>0)throw Error('Obstructed castle channel')
+   }
+   for(const dx of [-15,0,15])for(let dz=-290;dz<=290;dz+=2){
+    pos.set(castle.x+dx,castle.y+22,castle.z+dz);
+    if(hit())throw Error('Blocked castle gate')
+   }
+   for(const side of [-1,1]){
+    reset();keys={};yaw=side>0?0:Math.PI;
+    pos.set(castle.x,castle.y+22,castle.z+side*220);
+    for(let step=0;step<2400&&!crash&&side*(pos.z-castle.z)>-220;step++){
+     if(step%200===0)queued=true;
+     fly(.01)
+    }
+    if(crash||side*(pos.z-castle.z)>-220)issues.push(['castle flight',side,pos.toArray()])
+   }
+   const {x,z,half,bank}=jadeSpan;
+   for(let dx=-half-162;dx<=half+162;dx+=6)for(let dz=-162;dz<=162;dz+=6){
+    const d=jadeWaterway(x+dx,z+dz);
+    if(d>162)continue;
+    const h=terrain(x+dx,z+dz);
+    if(h>bank+.01||h>0&&Math.hypot(Math.abs(dx)-half,dz)>94)throw Error('Obstructed bridge shoreline')
+   }
+   for(const dx of [-70,0,70])for(let dz=-150;dz<=150;dz+=3){
+    pos.set(x+dx,45,z+dz);
+    if(hit())throw Error('Blocked arch')
+   }
+   for(const side of [-1,1]){
+    pos.set(x+side*150,99,z);
+    if(hit()||terrain(x+side*half,z)!==bank)throw Error('Bridge landing or gateway')
+   }
+  }
+  for(const [x,y,z] of [[],[],[],[],[[0,84,-365]],[[440,86,920]],[[0,345,-370],[-245,482,-425],[645,422,145],[-635,375,675],[275,470,740]],[[0,465,-580],[308,484,820]],[[193,430,87],[0,167,100],[684,94,100],[0,474,-960]]][id]){
    pos.set(x,y,z);if(hit())issues.push(['passage',x,y,z])
   }
   if(id>=7){
@@ -45,6 +111,33 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
     for(let z=-580;z<=755;z+=4){
      pos.set(0,145,z);if(hit()){issues.push(['under table',z]);break}
     }
+   }
+  }
+  if(id===5){
+   const village=hollowVillage;
+   for(const side of [-1,1]){
+    reset();keys={};yaw=side>0?0:Math.PI;
+    pos.set(village.x, village.y+72,village.z+side*224);
+    for(let k=0;k<2600&&!crash&&side*(pos.z-village.z)>-224;k++){
+     if(k%200===0)queued=true;
+     fly(.01)
+    }
+    if(crash||side*(pos.z-village.z)>-224)issues.push(['village flight',side,pos.toArray()])
+   }
+   const {x,y,z}=snailLog;
+   for(const s of [-1,1]){
+    for(let i=-200;i<=200;i+=5){
+     pos.set(x+i,y,z+s*70);
+     if(!hit())throw Error('Gap in log collision');
+     pos.set(x+i,y,z+s*28);
+     if(hit())throw Error('Blocked log passage')
+    }
+    reset();keys={};pos.set(x-s*330,y,z);yaw=s*PI/2;
+    for(let i=0;i<3900&&!crash&&s*(pos.x-x)<330;i++){
+     if(i%200===0)queued=true;
+     fly(.01)
+    }
+    if(crash||s*(pos.x-x)<330)issues.push(['log flight',s,pos.toArray()])
    }
   }
   if(id===5)for(const [x,z] of giants){
@@ -110,7 +203,10 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   }else if(i>=0){
    const [x,z,r,h]=landscape.sites[i];
    const target=level===6?astralHeights[i]:Math.max(0,h)+(level===5&&i===0?145:70);
-   pos.set(x+100,target+118,z+350);view();pilot.visible=false;
+   if(level===4&&i===4)pos.set(x+250,296,z+435);
+   else if(level===4&&i===2)pos.set(x-288,217,z+328);
+   else pos.set(x+100,target+118,z+350);
+   view();pilot.visible=false;
    camera.position.copy(pos);camera.lookAt(x,target,z)
   }
   renderer.render(scene,camera);

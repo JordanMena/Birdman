@@ -8,8 +8,10 @@ const assert=require('node:assert/strict');
  await p.goto(require('url').pathToFileURL(process.cwd()+'/Driftwing.html').href);
  await p.evaluate(()=>{build(2);$('menu').hidden=true;view()});
  const shots=[[0,135,0,0,93,-370],[-544,697,762,-101,57,-14],[47,102,-16,108,38,-146],[-313,118,299,-519,12,234],[-139,192,351,-238,105,582],[-437,227,-530,-488,186,-864],[391,168,1192,358,93,888],[-343,181,-142,-460,126,-254],[-220,356,274,534,315,63],[0,46,-395,0,53,-665]];
+ shots.push([508,661,42,528,655,60,5],[508,661,42,528,655,60,0],[24,355,-829,48,350,-852,0]);
  for(const [i,shot] of shots.entries()){
- const jpg=await p.evaluate(([x,y,z,a,h,d])=>{
+ const jpg=await p.evaluate(([x,y,z,a,h,d,t])=>{
+ if(t!==undefined)age=t;
  pos.set(x,y,z);view();pilot.visible=false;
  camera.position.copy(pos);camera.lookAt(a,h,d);renderer.render(scene,camera);
  return renderer.domElement.toDataURL('image/jpeg',.91).split(',')[1]
@@ -18,6 +20,18 @@ const assert=require('node:assert/strict');
  }
  const report=await p.evaluate(()=>{
  const issues=[];
+ const goats=tiles[4].children.filter(c=>c.name==='goat');
+ if(goats.length!==5)issues.push('missing goats');
+ for(const goat of goats){
+  const i=goat.userData.index,head=goat.children[0].children[0];
+  for(const grazing of [false,true]){
+   age=((grazing?4:5)*PI-2.4*i)/(.63+.064*i);view();
+   const nose=head.localToWorld(V(3.16,-.73,0));
+   const gap=nose.y-terrain(nose.x,nose.z);
+   pos.copy(nose);
+   if(!hitGoat()||(grazing?Math.abs(gap-.55)>.2:gap<8))issues.push({i,grazing,gap})
+  }
+ }
  const check=(name,x,y,z)=>{pos.set(x,y,z);if(hit()&&!issues.some(e=>e.name===name))issues.push({name,x,y,z,ground:terrain(x,z)})};
  const rails=obstacles.filter(o=>o.type==='box'&&Math.abs(o.y-101.3)<.01);
  const high=obstacles.filter(o=>o.y+o.h+Math.abs(sin(o.rz))*o.w>102.5&&o.y-o.h<121&&trackGap(o.x,o.z)<o.w+o.d+22);
