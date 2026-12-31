@@ -28,8 +28,46 @@ const {chromium}=require('playwright-core');
  }
  const report=await p.evaluate(()=>{
  const issues=[];
- // Sample every gull through its own full orbit against the rendered terrain.
+ const savedBeeTime=beeTime;
+ for(let step=0;step<600;step++){
+  moveBees(.05);
+  for(const [i,b] of bees.entries()){
+   pos.copy(b.p);
+   if(!hitBee())throw Error('Missing moving bee collision');
+   for(const y of [pos.y-8,pos.y,pos.y+16])
+    if(hitsParts(nearbyParts(pos.x,pos.z),pos.x,y,pos.z))throw Error('Bee intersects apiary '+i);
+   for(let j=0;j<i;j++)if(pos.distanceTo(bees[j].p)<21)throw Error('Bee paths overlap')
+  }
+ }
+ beeTime=savedBeeTime;moveBees(0);
  const savedAge=age,pose=new T.Matrix4();
+ const fleet=parade.fleet,origins=fleet.map(f=>f.p.clone());
+ const separation=parade.length/fleet.length;
+ let clearance=Infinity,spacing=Infinity;
+ for(let step=0;step<1200;step++){
+  for(const [i,f] of fleet.entries()){
+   const {p,r,yaw,hot}=f;
+   pos.copy(p);
+   if(!parade.hit())throw Error('Missing moving balloon collision');
+   if(hot){
+    pos.y-=1.88*r;
+    if(!parade.hit())throw Error('Missing basket collision')
+   }
+   for(let j=0;j<i;j++)spacing=min(spacing,p.distanceTo(fleet[j].p));
+   for(let k=-4;k<=4;k++){
+    const u=hot?r*cos(k*PI/4):r*k,v=hot?r*sin(k*PI/4):0;
+    const x=p.x+u*cos(yaw)+v*sin(yaw),z=p.z-u*sin(yaw)+v*cos(yaw);
+    const bottom=p.y-r*(hot?2.1:1.15);
+    clearance=min(clearance,bottom-terrain(x,z));
+    if(hitsParts(nearbyParts(x,z),x,bottom,z)&&!issues.some(o=>o.name==='parade'))
+     issues.push({name:'parade',x,z,bottom})
+   }
+  }
+  parade.advance(parade.period/1200)
+ }
+ if(clearance<5||spacing<200)issues.push({clearance,spacing});
+ for(const [i,f] of fleet.entries())if(Math.hypot(origins[i].x-f.p.x,origins[i].z-f.p.z)>.01)
+  issues.push('open parade loop');
  for(let group=0,start=0;group<soundGulls.length;group++){
   const [x,z,,rx,rz,speed,,count]=soundGulls[group];
   let dry=terrain(x,z)>0?1:0;
@@ -108,7 +146,7 @@ const {chromium}=require('playwright-core');
   for(let k=0;k<(thermal?1300:1200)&&!crash;k++){if(k%200===0)queued=true;fly(.01)}
   if(crash)issues.push({thermal,x:pos.x,y:pos.y,z:pos.z})
  }
- return {issues,parts:maidParts.length,obstacles:obstacles.length,water:water/400,connected:100*max(...areas)/water}
+ return {issues,clearance,spacing,separation,period:parade.period,parts:maidParts.length,obstacles:obstacles.length,water:water/400,connected:100*max(...areas)/water}
  });
  console.log(report);
  require('node:assert/strict').deepEqual(report.issues,[]);

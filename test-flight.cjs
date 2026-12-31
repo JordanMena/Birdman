@@ -102,6 +102,36 @@ for(const dt of [.01,1/120,1/144]){
  go('',13,2);assert(Math.abs(reserve-5.6)<1e-7);
  go('',1);assert(Math.abs(reserve-6)<1e-7&&!spent);
  start();
+ // A controller tap during lockout must not queue a gesture or spend boost.
+ airspeed=15;go('',dt);
+ for(const pressed of [true,false,true,false]){
+  gamepad([{mapping:'standard',axes:[1,-1],buttons:[0,1,2,3,4].map(i=>({pressed:pressed&&i!==3}))}]);
+  fly(dt);
+  assert(!queued&&!beat&&!boosting&&!superLeft&&!rollSide&&!tapSide&&!bank&&!stick);
+ }
+ shoulder(0);go('',2.6);
+ assert(stalled&&!stallLocked()&&!beat&&!rollWait&&!superWait&&reserve===6);
+ // Held controls resume only after the full lockout.
+ for(const input of ['KeyW','Space','KeyE','thermal']){
+  start();airspeed=15;
+  go('',dt);assert(stalled);
+  keys={[input]:true,KeyD:true};
+  for(let i=1;i<Math.round(2.5/dt);i++){
+   if(input==='thermal')rise=26;
+   fly(dt);assert(stalled);
+   assert(!bank&&!stick&&!beat&&!boosting&&!diveTime&&reserve===6);
+  }
+  // In freefall even a strong thermal may no longer give enough net climb.
+  if(input==='thermal')assert(climbRate()<23);
+  assert(!stallLocked());
+  fly(dt);assert(bank>0);
+  if(input==='thermal')assert(stalled);
+  else{
+   go(input,2);
+   assert(!stalled,input);
+  }
+ }
+ start();
  assert.equal(go('',5).stall,0);
  assert(horizontal()>stallSpeed&&horizontal()<17&&pos.y>990);
  go('',1);assert(stalled&&horizontal()<13);
@@ -163,7 +193,9 @@ for(const dt of [.01,1/120,1/144]){
  go('KeyW',2);assert(!stalled&&airspeed>16&&path< -1);
  go('KeyW',1);assert(airspeed>23);
  start();
- go('KeyS',2);go('Space',4);assert(!stalled&&path>0);
+ go('KeyS',2);assert(stallLocked());
+ go('Space',2.5-stallTime);assert(!beat&&stalled);
+ go('Space',4);assert(!stalled&&path>0);
  start();
  const pressX=pressed=>gamepad([{mapping:'standard',axes:[0,0],buttons:[false,false,pressed].map(pressed=>({pressed}))}]);
  pressX(true);pressX(false);

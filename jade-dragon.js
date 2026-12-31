@@ -109,6 +109,18 @@ function jadeDragon(){
  mesh.period=length/37;
  const frames=Array.from({length:74},()=>({p:V(),up:V(),side:V(),front:V()}));
  const up=V(0,1,0),ahead=V();
+ // The mesh origin stays at the tile centre. Use the animated jaw for
+ // direction, with progressively softer resonance along the spine.
+ mesh.callPosition=V();
+ mesh.callDistance=()=>{
+  let distance=Infinity;
+  for(let i=0;i<frames.length;i+=2){
+   const p=i?frames[i].p:mesh.callPosition;
+   const d=Math.hypot(wrap(p.x-pos.x),p.y-pos.y,wrap(p.z-pos.z));
+   distance=min(distance,d+i*3.1)
+  }
+  return distance
+ };
  geometry.boundingSphere=new T.Sphere(V(),410);
  mesh.swim=t=>{
   const travel=t*37;
@@ -135,6 +147,7 @@ function jadeDragon(){
    out[i+1]=head?vy+a.front.y*x:vy+(b.p.y+b.up.y*y+b.side.y*z-vy)*f;
    out[i+2]=head?vz+a.front.z*x:vz+(b.p.z+b.up.z*y+b.side.z*z-vz)*f
   }
+  mesh.callPosition.copy(frames[0].p).addScaledVector(frames[0].front,28).addScaledVector(frames[0].up,-8);
   geometry.boundingSphere.center.copy(frames[34].p);
   position.needsUpdate=true
  };

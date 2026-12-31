@@ -1,0 +1,62 @@
+TO DO
+- give stall state a minimum duration of 2 seconds?
+- Frostpine train station improvements
+- Frostpine ice palace improvements
+- Frostpine yeti teeth
+- Frostpine mystical ice bird, cool effects
+- Dewdrop Hollow giant mushrooms new model
+- Dewdrop raise dandelion puff height
+- Dewdrop:
+
+Transform the landscape
+This is probably the most important improvement after the atmosphere.
+- Enormous blades of grass growing in clusters.
+- Giant clover leaves holding sparkling dewdrops.
+- Moss-covered stones and fallen autumn leaves.
+- Towering tree trunks disappearing into the mist.
+- Winding streams with stepping stones and lily pads.
+- Glowing spores drifting through the air.
+I'd preserve generous open flight corridors between these features.
+
+Bring the world to life
+A few animated creatures would really sell the miniature-world concept.
+Creature	Behaviour
+Butterflies	Fluttering between flowers
+Ladybirds	Crawling along leaves
+Bumblebees	Visiting oversized blossoms
+Fireflies	Drifting through shaded groves
+Giant frog	Sitting on a lily pad, occasionally blinking
+Dragonflies	Skimming the streams
+A subtle soundtrack of trickling water, rustling leaves and occasional insect calls would complement everything beautifully.
+
+
+
+- Amber Reach tunnel through snake coil?
+- Amber Reach airships models, placements, and maybe they bob up and down?
+- Amber Reach super boost power-ups/portals through canyon
+- Clover Sound airship placements, round one clipping issues (new, better model, let's try a different colour), more throughout level, bob up and down?
+- Clover Sound bees follow a bobbing flight path around the sunflowers?
+- Clover Sound action at farms
+- Lamplight better airport
+- Lamplight get ride of weird buildings, make one a university
+- Lamplight build out amusement park
+- Jade Narrows a few more waterfalls
+- Astral Tides needs a lot of work
+- Astral additional intersting crystal formations
+- Astral I don't even know what these floating white and pink things are
+- Astral make yellow/golden ring things spin, all sites of interest should incorporate motion, geometry, should be larger
+- Astral need some killer features, maybe some cool start things with a persisting trail darting around the level
+- Cloud Nine, remove whales and jellyfish, we will make separate water level, find replacements
+- Cloud Nine clock hands spin
+- Cloud Nine letter wings flaps and they move up and down in a sine pattern
+- Cloud Nine even more clouds?
+- Cloud Nine some ultimate, very cool object way up high in the middle
+- Cloud Nine special effects and flying companions
+- Sunny Side Up everything
+- New level bonsai
+- New level volcano
+- New level underwater
+- New level aviary
+
+
+

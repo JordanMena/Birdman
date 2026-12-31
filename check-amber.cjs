@@ -33,6 +33,23 @@ const {chromium}=require('playwright-core');
  }
  const report=await p.evaluate(()=>{
  const issues=[];
+ // Sample the articulated wings as well as the body along a full lap.
+ const {bird,period}=sunHawk;
+ for(let i=0;i<600;i++){
+  sunHawk.animate(period*i/600);
+  pos.copy(bird.position);
+  bird.updateMatrixWorld(true);
+  bird.traverse(m=>{
+   if(!m.geometry)return;
+   const vertices=m.geometry.attributes.position;
+   for(let j=0;j<vertices.count;j+=61){
+    pos.fromBufferAttribute(vertices,j).applyMatrix4(m.matrixWorld);
+    if(!Number.isFinite(pos.lengthSq())||hit())throw Error('Hawk route at '+i+': '+pos.toArray())
+   }
+  })
+ }
+ for(const [x,y,z] of [[-114,155,-246],[265,201,-613],[-520,215,460],[409,275,-376]])
+  clear('former airship',x,y,z);
  const pose=new T.Matrix4(),savedAge=age;
  pos.set(0,120,0);
  for(const [i,route] of vultureRoutes.entries()){
@@ -80,12 +97,19 @@ const {chromium}=require('playwright-core');
   for(let dx=-65;dx<=65;dx++)clear('side bay',gx+dx,61,gz+end*d)
  }
  for(const s of [-1,1]){
-  for(let x=245;x<=403;x+=4)for(let z=-510;z<=-306;z+=4){
+  for(let x=245;x<=479;x+=4)for(let z=-552;z<=-264;z+=4){
    if(Math.abs(terrain(s*x,z)-107)>.01)issues.push({name:'town grade',x:s*x,z})
   }
-  for(let z=-505;z<=-311;z+=2)clear('cross street',s*321,111,z);
+  for(let z=-550;z<=-266;z+=2)clear('cross street',s*321,111,z);
+  for(let d=-49;d<=49;d+=2){
+   clear('court north-south',s*410,129,-488+d);
+   clear('court east-west',s*410+d,129,-488)
+  }
  }
- for(let x=-395;x<=395;x+=3)clear('bridge deck',x,153,-408);
+ for(let x=-475;x<=475;x+=2){
+  clear('bridge deck',x,153,-408);
+  for(const dz of [-6,0,6])clear('town to town',x,114,-408+dz)
+ }
  clear('former volcano approach',-657,165,-672);
  clear('over serpent',snakeX,380,snakeZ);
  for(const [x,y,z] of [[10,259,26],[0,28,122],[0,86,-104]]){
